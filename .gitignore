@@ -6,3 +6,4 @@ __pycache__/
 venv/
 .pytest_cache/
 .analyzer_cache.json*
+*.swp
