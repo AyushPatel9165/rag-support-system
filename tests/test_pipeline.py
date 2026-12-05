@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 
 import pytest
@@ -131,3 +132,18 @@ def test_api_endpoints(
 
         invalid = client.post("/resolve", json={"complaint": "   "})
         assert invalid.status_code == 422
+
+
+def test_logs_do_not_contain_complaint_text(
+    pipeline_env: tuple[Settings, SupportRAGPipeline],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Pipeline and generator logs must not record complaint text or masked PII."""
+    _, pipeline = pipeline_env
+    secret_marker = "UNIQUE_COMPLAINT_MARKER_9876543210"
+    with caplog.at_level(logging.INFO):
+        pipeline.run(f"Double charge on checkout {secret_marker} rahul@example.com")
+
+    assert secret_marker not in caplog.text
+    assert "rahul@example.com" not in caplog.text
+    assert "[MASKED_EMAIL]" not in caplog.text

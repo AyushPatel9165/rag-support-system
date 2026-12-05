@@ -11,7 +11,7 @@ from src.analyzer import ComplaintAnalyzer, TicketAnalysis
 from src.config import Settings, get_settings
 from src.generator import SolutionGenerator
 from src.retriever import RetrievedTicket, TicketRetriever
-from src.security import mask_pii, sanitize_input
+from src.security import sanitize_input
 
 logger = logging.getLogger(__name__)
 
@@ -36,9 +36,10 @@ class PipelineResult(BaseModel):
 
 
 def derive_confidence_score(tickets: list[RetrievedTicket]) -> float:
-    """Compute numeric confidence_score in [0.0, 1.0] from retrieval scores.
+    """Compute an uncalibrated retrieval-similarity heuristic in [0.0, 1.0].
 
     Formula: 0.7 * top_score + 0.3 * mean(scores), or 0.0 when no tickets match.
+    Note: This is an uncalibrated heuristic, not a probability or validated confidence.
     """
     if not tickets:
         return 0.0
@@ -86,7 +87,7 @@ class SupportRAGPipeline:
     ) -> PipelineResult:
         """Execute analyze -> retrieve -> generate -> format for a customer complaint."""
         cleaned = sanitize_input(complaint)
-        logger.info("Pipeline processing complaint: %s", mask_pii(cleaned))
+        logger.info("Pipeline processing complaint (length=%d).", len(cleaned))
 
         analysis = self.analyzer.analyze(cleaned)
         retrieved = self.retriever.retrieve(

@@ -108,7 +108,7 @@ curl -s -X POST http://127.0.0.1:8000/resolve \
 }
 ```
 
-> **Confidence Score Formula:** `confidence_score = 0.7 * top_score + 0.3 * mean(retrieved_scores)` (or `0.0` when no tickets exceed `SIMILARITY_THRESHOLD=0.50`).
+> **Confidence Score Heuristic:** `confidence_score = 0.7 * top_score + 0.3 * mean(retrieved_scores)` (or `0.0` when no tickets exceed `SIMILARITY_THRESHOLD=0.50`). This is an uncalibrated retrieval-similarity heuristic, not a probability or validated confidence score.
 
 ## Limitations
 

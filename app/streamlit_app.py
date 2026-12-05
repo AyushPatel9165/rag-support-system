@@ -79,13 +79,14 @@ if st.button("Resolve Ticket", type="primary"):
 
         col1, col2 = st.columns([1, 3])
         with col1:
-            label = f"Confidence: {confidence.upper()} ({confidence_score:.2f})"
+            label = f"Confidence: {confidence.upper()} (similarity heuristic: {confidence_score:.2f})"
             if confidence == "high":
                 st.success(label)
             elif confidence == "medium":
                 st.info(label)
             else:
                 st.warning(label)
+            st.caption("Similarity heuristic is uncalibrated (not a probability).")
         with col2:
             if escalate:
                 st.error("Escalation Recommended: Route this ticket to a human agent.")
