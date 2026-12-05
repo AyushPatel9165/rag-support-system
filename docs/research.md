@@ -81,6 +81,7 @@ Evaluation set: 12 harder in-scope queries and 5 out-of-scope queries (17 total)
 
 ## 4. Failure Analysis and Evaluation Observations
 - **Observed retrieval failures**: In raw mode, `all-MiniLM-L6-v2` missed one of the 12 harder in-scope queries (`Recall@4=0.9167`) and had a minimum correct in-scope score of `0.2291`, below the selected `0.45` threshold.
+- **Canonical-query wording variance**: In one prior live summary-mode run, the analyzer summarized “Payment deducted but order not confirmed” using “charged,” and retrieval escalated. In a later four-call live smoke check, all four trials retrieved T-1002 without escalation.
 - **Hinglish & Typos in `raw` Mode**: `all-MiniLM-L6-v2` in `raw` mode scored `0.6667` Hinglish `Recall@4` and `0.2291` `Min Correct In-Scope` (failing on heavy typos). Adding `"query: "` / `"passage: "` prefixes to `intfloat/multilingual-e5-small` improved its `raw` `MRR` to `0.9583` (`Hinglish R@4=1.0000`).
 - **Injection ranking**: For the `T-1008` complaint, the raw top four include `T-1049`; summary mode returns `T-1008` first with score `0.7852`.
 - **Threshold 0.45**: On the 28-in-scope sweep, compared with 0.40, 0.45 trades one hard-query miss for catching one out-of-scope query. See Section 7.
@@ -93,6 +94,7 @@ Evaluation set: 12 harder in-scope queries and 5 out-of-scope queries (17 total)
 ## 6. Limitations
 - The threshold was selected on the evaluation data; no separate held-out split was used.
 - No statistical significance test was run.
+- **Summary-mode limitation**: summary mode ka retrieval Gemini ke wording par depend karta hai; ek observed run mein canonical query escalate hui. The analyzer used “charged” instead of “deducted” in that run. A subsequent four-call live smoke check retrieved T-1002 without escalation every time; this is not a new benchmark, so the established `summary` default remains.
 - `confidence_score` is a retrieval-similarity heuristic: `0.7 * top_score + 0.3 * mean(scores)`.
 
 ## 7. Addendum: Validated 28-query run (fallbacks=0)
