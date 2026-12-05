@@ -15,6 +15,17 @@ from src.security import sanitize_input
 logger = logging.getLogger(__name__)
 
 
+def truncate_at_word_boundary(text: str, max_length: int = 360) -> str:
+    """Truncate text at a word boundary without cutting mid-word, appending '...'."""
+    normalized = " ".join(text.split())
+    if len(normalized) <= max_length:
+        return normalized
+    cutoff = normalized[:max_length].rsplit(" ", 1)[0]
+    if not cutoff:
+        cutoff = normalized[:max_length]
+    return f"{cutoff}..."
+
+
 class RetrievedTicket(BaseModel):
     """A retrieved resolved ticket with similarity score and snippet."""
 
@@ -94,7 +105,7 @@ class TicketRetriever:
                 RetrievedTicket(
                     id=str(tid),
                     score=score,
-                    snippet=snippet[:360],
+                    snippet=truncate_at_word_boundary(snippet, max_length=360),
                     category=str(meta_dict.get("category", "general")),
                     priority=str(meta_dict.get("priority", "medium")),
                     resolution=str(meta_dict.get("resolution", "")),

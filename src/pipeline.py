@@ -31,7 +31,20 @@ class PipelineResult(BaseModel):
     retrieved_tickets: list[RetrievedTicketSummary]
     suggested_solution: str
     confidence: Literal["high", "medium", "low"]
+    confidence_score: float
     escalate: bool
+
+
+def derive_confidence_score(tickets: list[RetrievedTicket]) -> float:
+    """Compute numeric confidence_score in [0.0, 1.0] from retrieval scores.
+
+    Formula: 0.7 * top_score + 0.3 * mean(scores), or 0.0 when no tickets match.
+    """
+    if not tickets:
+        return 0.0
+    top_score = tickets[0].score
+    mean_score = sum(t.score for t in tickets) / len(tickets)
+    return round(0.7 * top_score + 0.3 * mean_score, 4)
 
 
 def derive_confidence(
@@ -89,6 +102,7 @@ class SupportRAGPipeline:
         )
 
         confidence = derive_confidence(retrieved, self.settings.similarity_threshold)
+        confidence_score = derive_confidence_score(retrieved)
         escalate = (
             not retrieved
             or "escalate to human agent" in suggested_solution.lower()
@@ -104,5 +118,6 @@ class SupportRAGPipeline:
             ],
             suggested_solution=suggested_solution,
             confidence=confidence,
+            confidence_score=confidence_score,
             escalate=escalate,
         )

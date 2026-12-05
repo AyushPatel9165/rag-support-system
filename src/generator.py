@@ -99,6 +99,7 @@ class SolutionGenerator:
 
         cleaned = sanitize_input(complaint)
         safe_complaint = escape_prompt_delimiters(mask_pii(cleaned))
+        logger.info("Generator masked complaint for LLM: %s", safe_complaint)
         context = _format_tickets_for_prompt(retrieved_tickets)
 
         prompt = _GENERATOR_PROMPT.format(

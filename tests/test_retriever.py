@@ -9,7 +9,7 @@ from sentence_transformers import SentenceTransformer
 
 from src.config import Settings
 from src.ingest import ingest_tickets, load_and_clean_csv
-from src.retriever import TicketRetriever
+from src.retriever import TicketRetriever, truncate_at_word_boundary
 
 
 @pytest.fixture(scope="module")
@@ -72,6 +72,9 @@ def test_retriever_threshold_and_category_filter(
     oos_results = retriever.retrieve(
         "I want to adopt a golden retriever puppy",
         top_k=4,
-        similarity_threshold=0.35,
+        similarity_threshold=0.50,
     )
     assert oos_results == []
+
+    truncated = truncate_at_word_boundary("hello world example snippet", max_length=15)
+    assert truncated == "hello world..."

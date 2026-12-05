@@ -83,6 +83,7 @@ def test_pipeline_in_scope_resolution(
     assert result.analysis.category == "billing"
     assert result.escalate is False
     assert result.confidence in ("high", "medium")
+    assert 0.0 < result.confidence_score <= 1.0
     assert len(result.retrieved_tickets) >= 1
     assert "T-1001" in result.suggested_solution
 
@@ -96,6 +97,7 @@ def test_pipeline_out_of_scope_escalation(
 
     assert result.escalate is True
     assert result.confidence == "low"
+    assert result.confidence_score == 0.0
     assert result.retrieved_tickets == []
     assert "escalate to human agent" in result.suggested_solution.lower()
 
@@ -109,6 +111,10 @@ def test_api_endpoints(
     app.state.pipeline = pipeline
 
     with TestClient(app) as client:
+        root = client.get("/", follow_redirects=False)
+        assert root.status_code in (302, 307)
+        assert root.headers["location"] == "/docs"
+
         health = client.get("/health")
         assert health.status_code == 200
         assert health.json()["status"] == "ok"

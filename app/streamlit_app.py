@@ -74,16 +74,18 @@ if st.button("Resolve Ticket", type="primary"):
                 st.stop()
 
         confidence = data.get("confidence", "low")
+        confidence_score = data.get("confidence_score", 0.0)
         escalate = data.get("escalate", False)
 
         col1, col2 = st.columns([1, 3])
         with col1:
+            label = f"Confidence: {confidence.upper()} ({confidence_score:.2f})"
             if confidence == "high":
-                st.success(f"Confidence: {confidence.upper()}")
+                st.success(label)
             elif confidence == "medium":
-                st.info(f"Confidence: {confidence.upper()}")
+                st.info(label)
             else:
-                st.warning(f"Confidence: {confidence.upper()}")
+                st.warning(label)
         with col2:
             if escalate:
                 st.error("Escalation Recommended: Route this ticket to a human agent.")

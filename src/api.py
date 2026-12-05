@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from openai import APITimeoutError, OpenAIError
 from pydantic import BaseModel, Field
 
@@ -87,6 +88,12 @@ def _get_pipeline(request: Request) -> SupportRAGPipeline:
     if pipeline is None:
         raise HTTPException(status_code=503, detail="RAG pipeline is not initialized.")
     return pipeline
+
+
+@app.get("/", include_in_schema=False)
+def root() -> RedirectResponse:
+    """Redirect root URL to interactive Swagger documentation."""
+    return RedirectResponse(url="/docs")
 
 
 @app.get("/health", response_model=HealthResponse)

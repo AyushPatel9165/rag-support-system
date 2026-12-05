@@ -29,7 +29,7 @@ rag-support-system/
 │   ├── retriever.py              # Top-k ChromaDB search + threshold + category filter
 │   ├── generator.py              # Grounded step-by-step resolution + escalation
 │   ├── pipeline.py               # analyze -> retrieve -> generate -> format
-│   └── api.py                    # FastAPI: GET /health, POST /ingest, POST /resolve
+│   └── api.py                    # FastAPI: GET /, GET /health, POST /ingest, POST /resolve
 ├── app/streamlit_app.py          # Streamlit agent UI
 ├── tests/                        # Pytest unit & integration tests
 ├── evaluate.py                   # Recall@k, MRR, and sample quality check
@@ -103,9 +103,12 @@ curl -s -X POST http://127.0.0.1:8000/resolve \
   ],
   "suggested_solution": "1. Verify duplicate authorization in payment gateway logs [T-1001]...",
   "confidence": "high",
+  "confidence_score": 0.6538,
   "escalate": false
 }
 ```
+
+> **Confidence Score Formula:** `confidence_score = 0.7 * top_score + 0.3 * mean(retrieved_scores)` (or `0.0` when no tickets exceed `SIMILARITY_THRESHOLD=0.50`).
 
 ## Limitations
 
