@@ -1,0 +1,127 @@
+"""Unit and integration tests for SupportRAGPipeline and FastAPI endpoints."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from sentence_transformers import SentenceTransformer
+
+from src.analyzer import ComplaintAnalyzer
+from src.api import app
+from src.config import Settings
+from src.generator import SolutionGenerator
+from src.ingest import ingest_tickets
+from src.pipeline import SupportRAGPipeline
+from src.retriever import TicketRetriever
+
+
+class _MockCompletions:
+    def __init__(self, analyzer_json: str, solution_text: str) -> None:
+        self._analyzer_json = analyzer_json
+        self._solution_text = solution_text
+
+    def create(self, **kwargs: object) -> SimpleNamespace:
+        messages = kwargs.get("messages", [])
+        system_msg = str(messages[0].get("content", "")) if messages else ""
+        content = (
+            self._analyzer_json
+            if "strict JSON classifier" in system_msg
+            else self._solution_text
+        )
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
+        )
+
+
+class _MockClient:
+    def __init__(self, analyzer_json: str, solution_text: str) -> None:
+        self.chat = SimpleNamespace(
+            completions=_MockCompletions(analyzer_json, solution_text)
+        )
+
+
+@pytest.fixture(scope="module")
+def pipeline_env(tmp_path_factory: pytest.TempPathFactory) -> tuple[Settings, SupportRAGPipeline]:
+    """Create a temporary ChromaDB KB and mocked SupportRAGPipeline."""
+    chroma_dir = tmp_path_factory.mktemp("chroma_pipeline")
+    settings = Settings(
+        chroma_dir=str(chroma_dir),
+        chroma_collection="test_pipeline_kb",
+        similarity_threshold=0.35,
+    )
+    embedder = SentenceTransformer("all-MiniLM-L6-v2")
+    ingest_tickets(settings=settings, embedder=embedder)
+
+    mock_client = _MockClient(
+        analyzer_json=(
+            '{"category": "billing", "priority": "high", '
+            '"sentiment": "negative", "summary": "Duplicate card charge."}'
+        ),
+        solution_text=(
+            "1. Verify duplicate authorization in payment gateway logs [T-1001].\n"
+            "2. Void the pending second hold and confirm automatic reversal."
+        ),
+    )
+    pipeline = SupportRAGPipeline(
+        settings=settings,
+        analyzer=ComplaintAnalyzer(settings=settings, llm_client=mock_client, model_name="mock"),
+        retriever=TicketRetriever(settings=settings, embedder=embedder),
+        generator=SolutionGenerator(settings=settings, llm_client=mock_client, model_name="mock"),
+    )
+    return settings, pipeline
+
+
+def test_pipeline_in_scope_resolution(
+    pipeline_env: tuple[Settings, SupportRAGPipeline],
+) -> None:
+    """In-scope complaint returns grounded solution, ticket citations, and escalate=False."""
+    _, pipeline = pipeline_env
+    result = pipeline.run("My credit card was charged twice on checkout")
+
+    assert result.analysis.category == "billing"
+    assert result.escalate is False
+    assert result.confidence in ("high", "medium")
+    assert len(result.retrieved_tickets) >= 1
+    assert "T-1001" in result.suggested_solution
+
+
+def test_pipeline_out_of_scope_escalation(
+    pipeline_env: tuple[Settings, SupportRAGPipeline],
+) -> None:
+    """Out-of-scope complaint triggers escalate=True and low confidence."""
+    _, pipeline = pipeline_env
+    result = pipeline.run("I want to adopt a golden retriever puppy")
+
+    assert result.escalate is True
+    assert result.confidence == "low"
+    assert result.retrieved_tickets == []
+    assert "escalate to human agent" in result.suggested_solution.lower()
+
+
+def test_api_endpoints(
+    pipeline_env: tuple[Settings, SupportRAGPipeline],
+) -> None:
+    """FastAPI /health, /resolve, and 422 validation behave as expected."""
+    settings, pipeline = pipeline_env
+    app.state.settings = settings
+    app.state.pipeline = pipeline
+
+    with TestClient(app) as client:
+        health = client.get("/health")
+        assert health.status_code == 200
+        assert health.json()["status"] == "ok"
+        assert health.json()["tickets_indexed"] >= 60
+
+        resolve = client.post(
+            "/resolve",
+            json={"complaint": "My credit card was charged twice on checkout"},
+        )
+        assert resolve.status_code == 200
+        data = resolve.json()
+        assert data["escalate"] is False
+        assert "T-1001" in data["suggested_solution"]
+
+        invalid = client.post("/resolve", json={"complaint": "   "})
+        assert invalid.status_code == 422

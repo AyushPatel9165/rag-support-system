@@ -1,0 +1,108 @@
+"""End-to-end RAG pipeline: analyze -> retrieve -> generate -> format."""
+
+from __future__ import annotations
+
+import logging
+from typing import Literal
+
+from pydantic import BaseModel
+
+from src.analyzer import ComplaintAnalyzer, TicketAnalysis
+from src.config import Settings, get_settings
+from src.generator import SolutionGenerator
+from src.retriever import RetrievedTicket, TicketRetriever
+from src.security import mask_pii, sanitize_input
+
+logger = logging.getLogger(__name__)
+
+
+class RetrievedTicketSummary(BaseModel):
+    """Compact ticket reference returned in the pipeline output."""
+
+    id: str
+    score: float
+    snippet: str
+
+
+class PipelineResult(BaseModel):
+    """Structured JSON output of the RAG resolution pipeline."""
+
+    analysis: TicketAnalysis
+    retrieved_tickets: list[RetrievedTicketSummary]
+    suggested_solution: str
+    confidence: Literal["high", "medium", "low"]
+    escalate: bool
+
+
+def derive_confidence(
+    tickets: list[RetrievedTicket],
+    threshold: float,
+) -> Literal["high", "medium", "low"]:
+    """Derive confidence tier from the top retrieval similarity score."""
+    if not tickets:
+        return "low"
+    top_score = tickets[0].score
+    if top_score >= 0.65:
+        return "high"
+    if top_score >= threshold:
+        return "medium"
+    return "low"
+
+
+class SupportRAGPipeline:
+    """Orchestrates complaint analysis, ChromaDB retrieval, and LLM generation."""
+
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        analyzer: ComplaintAnalyzer | None = None,
+        retriever: TicketRetriever | None = None,
+        generator: SolutionGenerator | None = None,
+    ) -> None:
+        """Initialize pipeline components."""
+        self.settings = settings or get_settings()
+        self.analyzer = analyzer or ComplaintAnalyzer(settings=self.settings)
+        self.retriever = retriever or TicketRetriever(settings=self.settings)
+        self.generator = generator or SolutionGenerator(settings=self.settings)
+
+    def run(
+        self,
+        complaint: str,
+        top_k: int | None = None,
+        category_filter: str | None = None,
+    ) -> PipelineResult:
+        """Execute analyze -> retrieve -> generate -> format for a customer complaint."""
+        cleaned = sanitize_input(complaint)
+        logger.info("Pipeline processing complaint: %s", mask_pii(cleaned))
+
+        analysis = self.analyzer.analyze(cleaned)
+        retrieved = self.retriever.retrieve(
+            query=cleaned,
+            top_k=top_k,
+            category_filter=category_filter,
+        )
+
+        suggested_solution = self.generator.generate(
+            complaint=cleaned,
+            analysis=analysis,
+            retrieved_tickets=retrieved,
+        )
+
+        confidence = derive_confidence(retrieved, self.settings.similarity_threshold)
+        escalate = (
+            not retrieved
+            or "escalate to human agent" in suggested_solution.lower()
+        )
+        if escalate and confidence != "low":
+            confidence = "low"
+
+        return PipelineResult(
+            analysis=analysis,
+            retrieved_tickets=[
+                RetrievedTicketSummary(id=t.id, score=t.score, snippet=t.snippet)
+                for t in retrieved
+            ],
+            suggested_solution=suggested_solution,
+            confidence=confidence,
+            escalate=escalate,
+        )
