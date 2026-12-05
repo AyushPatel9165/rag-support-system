@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     kb_path: str = Field(default="data/resolved_tickets.csv")
 
     top_k: int = Field(default=4, ge=1, le=20)
-    similarity_threshold: float = Field(default=0.50, ge=0.0, le=1.0)
+    similarity_threshold: float = Field(default=0.35, ge=0.0, le=1.0)
     llm_timeout_seconds: float = Field(default=30.0, gt=0.0)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
 

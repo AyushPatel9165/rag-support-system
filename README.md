@@ -112,6 +112,6 @@ curl -s -X POST http://127.0.0.1:8000/resolve \
 
 ## Limitations
 
-- **English-focused embeddings:** `all-MiniLM-L6-v2` is optimized for English; multilingual or code-mixed tickets would benefit from a multilingual embedding model.
+- **English-focused embeddings & typo/Hinglish degradation:** `all-MiniLM-L6-v2` scores `1.0000` Recall@4 on clean English queries, but degrades on heavy typos (e.g. `0.2550–0.3742`), Hinglish (`0.4033–0.4773`), and paraphrases avoiding ticket vocabulary (`0.4359–0.4633`). At `SIMILARITY_THRESHOLD=0.35`, overall `Recall@4` across 28 queries (16 standard + 12 harder) is `0.8929` (`MRR@4=0.8750`, `7.14%` in-scope false escalation, `100%` out-of-scope escalation). Switching `EMBED_MODEL` to a multilingual model is recommended for Hinglish traffic.
 - **Single-node ChromaDB:** Local `PersistentClient` is suited for small-to-medium KBs; high-concurrency production deployments should use a client/server Chroma instance or managed vector DB.
-- **Keyword-based escalation check:** Escalation relies on similarity thresholding plus detecting `"escalate to human agent"` in the generated text.
+- **Heuristic escalation & confidence:** `confidence_score` is an uncalibrated retrieval-similarity heuristic, and escalation relies on thresholding plus detecting `"escalate to human agent"` in the generated text.

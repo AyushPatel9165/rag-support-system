@@ -147,3 +147,54 @@ def test_logs_do_not_contain_complaint_text(
     assert secret_marker not in caplog.text
     assert "rahul@example.com" not in caplog.text
     assert "[MASKED_EMAIL]" not in caplog.text
+
+
+def test_pii_masked_in_both_analyzer_and_generator_prompts(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """Capture prompts sent by BOTH analyzer and generator and assert raw PII is absent."""
+    captured_prompts: list[str] = []
+
+    class _CapturingCompletions:
+        def create(self, **kwargs: object) -> SimpleNamespace:
+            messages = kwargs.get("messages", [])
+            system_msg = str(messages[0].get("content", "")) if messages else ""
+            user_msg = str(messages[1].get("content", "")) if len(messages) > 1 else ""
+            captured_prompts.append(user_msg)
+            content = (
+                '{"category": "billing", "priority": "high", '
+                '"sentiment": "negative", "summary": "Duplicate card charge."}'
+                if "strict JSON classifier" in system_msg
+                else "1. Check settlement batch and reverse duplicate hold [T-1001]."
+            )
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
+            )
+
+    capturing_client = SimpleNamespace(chat=SimpleNamespace(completions=_CapturingCompletions()))
+    chroma_dir = tmp_path_factory.mktemp("chroma_pii_both")
+    settings = Settings(
+        chroma_dir=str(chroma_dir),
+        chroma_collection="test_pii_both",
+        similarity_threshold=0.50,
+    )
+    embedder = SentenceTransformer("all-MiniLM-L6-v2")
+    ingest_tickets(settings=settings, embedder=embedder)
+
+    pipeline = SupportRAGPipeline(
+        settings=settings,
+        analyzer=ComplaintAnalyzer(settings=settings, llm_client=capturing_client, model_name="mock"),
+        retriever=TicketRetriever(settings=settings, embedder=embedder),
+        generator=SolutionGenerator(settings=settings, llm_client=capturing_client, model_name="mock"),
+    )
+
+    pipeline.run(
+        "My credit card was charged twice on checkout, contact rahul@gmail.com or 9876543210"
+    )
+
+    assert len(captured_prompts) == 2
+    for prompt in captured_prompts:
+        assert "rahul@gmail.com" not in prompt
+        assert "9876543210" not in prompt
+        assert "[MASKED_EMAIL]" in prompt
+        assert "[MASKED_PHONE]" in prompt
