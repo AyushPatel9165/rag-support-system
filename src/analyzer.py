@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Literal
 
 from openai import OpenAIError
@@ -78,7 +81,9 @@ class ComplaintAnalyzer:
         if self._client is not None:
             model = self._model or self.settings.get_llm_credentials()[2]
             return self._client, model
-        client, model = build_llm_client(self.settings)
+        client, model = build_llm_client(
+            self.settings.model_copy(update={"llm_max_retries": 0})
+        )
         self._client = client
         self._model = model
         return client, model
@@ -95,8 +100,9 @@ class ComplaintAnalyzer:
 
         client, model = self._get_client_and_model()
         last_error: Exception | None = None
+        parse_failures = 0
 
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 response = client.chat.completions.create(
                     model=model,
@@ -118,14 +124,26 @@ class ComplaintAnalyzer:
                 return TicketAnalysis.model_validate(parsed)
             except (json.JSONDecodeError, ValidationError, KeyError, IndexError, TypeError) as exc:
                 last_error = exc
+                parse_failures += 1
                 logger.warning(
-                    "Analyzer JSON parse/validation failed on attempt %d/2: %s",
+                    "Analyzer JSON parse/validation failed on attempt %d/3: %s",
                     attempt + 1,
                     exc,
                 )
+                if parse_failures >= 2:
+                    break
             except OpenAIError as exc:
                 last_error = exc
-                logger.error("Analyzer LLM call failed on attempt %d/2: %s", attempt + 1, exc)
+                if getattr(exc, "status_code", None) == 429 and attempt < 2:
+                    delay = _retry_delay_seconds(exc, attempt)
+                    logger.warning(
+                        "Analyzer received HTTP 429 on attempt %d/3; retrying in %.3f seconds.",
+                        attempt + 1,
+                        delay,
+                    )
+                    time.sleep(delay)
+                    continue
+                logger.error("Analyzer LLM call failed on attempt %d/3: %s", attempt + 1, exc)
                 break
 
         logger.warning("Analyzer falling back to defaults after error: %s", last_error)
@@ -136,3 +154,43 @@ class ComplaintAnalyzer:
             summary=masked[:160],
             used_fallback=True,
         )
+
+
+def _retry_delay_seconds(error: OpenAIError, attempt: int) -> float:
+    """Return a server-provided retry delay or a bounded exponential backoff."""
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", {})
+    header_items = headers.items() if hasattr(headers, "items") else ()
+    normalized_headers = {str(key).lower(): str(value) for key, value in header_items}
+
+    retry_after_ms = normalized_headers.get("retry-after-ms")
+    if retry_after_ms is not None:
+        try:
+            return max(0.0, float(retry_after_ms) / 1000)
+        except ValueError:
+            pass
+
+    retry_after = normalized_headers.get("retry-after")
+    if retry_after is not None:
+        try:
+            return max(0.0, float(retry_after))
+        except ValueError:
+            try:
+                retry_time = parsedate_to_datetime(retry_after)
+                if retry_time.tzinfo is None:
+                    retry_time = retry_time.replace(tzinfo=timezone.utc)  # noqa: UP017
+                return max(
+                    0.0,
+                    (retry_time - datetime.now(timezone.utc)).total_seconds(),  # noqa: UP017
+                )
+            except (TypeError, ValueError, OverflowError):
+                pass
+
+    attribute_delay = getattr(error, "retry_after", None)
+    if attribute_delay is not None:
+        try:
+            return max(0.0, float(attribute_delay))
+        except (TypeError, ValueError):
+            pass
+
+    return float(2**attempt)

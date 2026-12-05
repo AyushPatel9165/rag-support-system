@@ -78,6 +78,7 @@ rag-support-system/
    python evaluate.py
    ```
 
+   Evaluation calls are paced at 5 seconds by default (`EVAL_LLM_PACE_SECONDS` overrides this), and successful analyzer results are cached in the ignored `.analyzer_cache.json` file. Any analyzer fallback marks the run `INVALID` and suppresses evaluation metrics.
 ## Example Request & Response
 
 ```bash

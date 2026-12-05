@@ -16,6 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.analyzer import ComplaintAnalyzer, TicketAnalysis
 from src.config import get_settings
+from src.eval_utils import analyze_queries, get_pace_seconds, report_fallback_status
 from src.ingest import get_chroma_collection, ingest_tickets
 from src.pipeline import SupportRAGPipeline, build_retrieval_query
 from src.retriever import TicketRetriever
@@ -103,14 +104,7 @@ def _analyze_once(
     analyzer: ComplaintAnalyzer,
 ) -> dict[str, TicketAnalysis]:
     """Run analyzer once per unique query sequentially with gentle pacing."""
-    unique = list(dict.fromkeys(queries))
-    cache: dict[str, TicketAnalysis] = {}
-    for idx, q in enumerate(unique, start=1):
-        cache[q] = analyzer.analyze(sanitize_input(q))
-        if idx % 10 == 0 or idx == len(unique):
-            print(f"  analyzed {idx}/{len(unique)}", flush=True)
-        time.sleep(0.5)
-    return cache
+    return analyze_queries(queries, analyzer)
 
 
 def _eval_query_set(
@@ -140,7 +134,7 @@ def _eval_query_set(
     return hits / n, sum(rrs) / n, escalations / n
 
 
-def run_evaluation(k: int = 4) -> None:
+def run_evaluation(k: int = 4) -> bool:
     """Run 3-mode retrieval comparison and threshold sweep."""
     settings = get_settings()
     collection = get_chroma_collection(settings)
@@ -179,6 +173,9 @@ def run_evaluation(k: int = 4) -> None:
                 + [q for q, _ in INJECTION_IN_COMPLAINT_QUERIES]
             )
         }
+
+    if report_fallback_status(analyses.values()):
+        return False
 
     print("\n=== MODE x THRESHOLD SWEEP (28 In-Scope + 5 Out-of-Scope) ===\n")
     print(
@@ -222,6 +219,7 @@ def run_evaluation(k: int = 4) -> None:
                 f"| {mode} | {expected_id} | {top1_id} | {top1_score:.4f} | "
                 f"{', '.join(r.id for r in res)} |"
             )
+    return True
 
 
 def check_sample_answer_quality() -> None:
@@ -235,6 +233,7 @@ def check_sample_answer_quality() -> None:
     pipeline = SupportRAGPipeline(settings=settings)
     try:
         in_scope = pipeline.run("My credit card was charged twice on checkout")
+        time.sleep(get_pace_seconds())
         out_of_scope = pipeline.run("My pet cat is not eating food since two days")
     except OpenAIError as exc:
         print(f"\nSample Answer Quality Check skipped due to LLM error: {exc}")
@@ -253,5 +252,5 @@ def check_sample_answer_quality() -> None:
 
 
 if __name__ == "__main__":
-    run_evaluation(k=4)
-    check_sample_answer_quality()
+    if run_evaluation(k=4):
+        check_sample_answer_quality()

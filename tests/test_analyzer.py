@@ -4,8 +4,12 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from openai import OpenAIError
+
+from src import analyzer as analyzer_module
 from src.analyzer import ComplaintAnalyzer
 from src.config import Settings
+from src.eval_utils import report_fallback_status
 
 
 class _QueuedCompletions:
@@ -82,3 +86,63 @@ def test_analyzer_falls_back_to_defaults_after_two_failures() -> None:
     assert result.priority == "medium"
     assert result.sentiment == "neutral"
     assert "My order is stuck." in result.summary
+
+
+def test_analyzer_429_uses_exponential_backoff_then_reports_fallback(
+    monkeypatch, capsys
+) -> None:
+    """Three HTTP 429 responses back off before fallback, which is reported invalid."""
+    delays: list[float] = []
+
+    class _RateLimitedCompletions:
+        attempts = 0
+
+        def create(self, **kwargs: object) -> SimpleNamespace:
+            self.attempts += 1
+            error = OpenAIError("rate limited")
+            error.status_code = 429  # type: ignore[attr-defined]
+            error.response = SimpleNamespace(headers={})  # type: ignore[attr-defined]
+            raise error
+
+    completions = _RateLimitedCompletions()
+    client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    monkeypatch.setattr(analyzer_module.time, "sleep", delays.append)
+    analyzer = ComplaintAnalyzer(settings=Settings(), llm_client=client, model_name="mock")
+
+    result = analyzer.analyze("My order is delayed.")
+
+    assert completions.attempts == 3
+    assert delays == [1.0, 2.0]
+    assert result.used_fallback is True
+    assert report_fallback_status([result]) is True
+    output = capsys.readouterr().out
+    assert "Analyzer fallback count (used_fallback): 1" in output
+    assert "INVALID RUN" in output
+
+
+def test_analyzer_429_honors_retry_after_header(monkeypatch) -> None:
+    """A server-provided retry delay takes precedence over exponential backoff."""
+    delays: list[float] = []
+
+    class _RateLimitedCompletions:
+        attempts = 0
+
+        def create(self, **kwargs: object) -> SimpleNamespace:
+            self.attempts += 1
+            error = OpenAIError("rate limited")
+            error.status_code = 429  # type: ignore[attr-defined]
+            error.response = SimpleNamespace(
+                headers={"retry-after-ms": "1250"}
+            )  # type: ignore[attr-defined]
+            raise error
+
+    client = SimpleNamespace(
+        chat=SimpleNamespace(completions=_RateLimitedCompletions())
+    )
+    monkeypatch.setattr(analyzer_module.time, "sleep", delays.append)
+    analyzer = ComplaintAnalyzer(settings=Settings(), llm_client=client, model_name="mock")
+
+    result = analyzer.analyze("My order is delayed.")
+
+    assert result.used_fallback is True
+    assert delays == [1.25, 1.25]

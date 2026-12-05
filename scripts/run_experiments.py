@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
-import time
 from pathlib import Path
 from typing import Literal
 
@@ -17,6 +16,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.analyzer import ComplaintAnalyzer, TicketAnalysis
 from src.config import get_settings
+from src.eval_utils import analyze_queries, report_fallback_status
 from src.ingest import get_chroma_collection, load_and_clean_csv
 from src.pipeline import build_retrieval_query
 from src.retriever import TicketRetriever
@@ -137,25 +137,17 @@ def evaluate_config(
     }
 
 
-def _analyze_paced(queries: list[str]) -> dict[str, TicketAnalysis]:
-    """Analyze unique queries once with gentle pacing to avoid free-tier 429s."""
+def _analyze_paced(
+    queries: list[str],
+    *,
+    use_cache: bool = True,
+) -> dict[str, TicketAnalysis]:
+    """Analyze unique queries with pacing and an optional persistent cache."""
     settings = get_settings().model_copy(
-        update={"llm_timeout_seconds": 20.0, "llm_max_retries": 1}
+        update={"llm_timeout_seconds": 20.0, "llm_max_retries": 0}
     )
     analyzer = ComplaintAnalyzer(settings=settings)
-    cache: dict[str, TicketAnalysis] = {}
-    unique = list(dict.fromkeys(queries))
-    for i, q in enumerate(unique, start=1):
-        res = analyzer.analyze(sanitize_input(q))
-        if res.used_fallback:
-            time.sleep(8.0)
-            res = analyzer.analyze(sanitize_input(q))
-        cache[q] = res
-        if i < len(unique):
-            time.sleep(1.5)
-    fallbacks = sum(1 for a in cache.values() if a.used_fallback)
-    print(f"  analyzed {len(unique)} queries (fallbacks={fallbacks})", flush=True)
-    return cache
+    return analyze_queries(queries, analyzer, use_cache=use_cache)
 
 
 def main() -> None:
@@ -163,6 +155,18 @@ def main() -> None:
     eval_data = load_eval_set()
     harder = eval_data["harder_in_scope"]
     oos = eval_data["out_of_scope"]
+    all_queries = [x["query"] for x in harder] + oos
+
+    print("\nRunning 3 independent Gemini analyzer passes for summary-mode variance...")
+    runs: list[dict[str, TicketAnalysis]] = []
+    for r_idx in range(1, 4):
+        print(f"Pass {r_idx}/3:", flush=True)
+        runs.append(_analyze_paced(all_queries, use_cache=(r_idx == 1)))
+
+    if report_fallback_status(
+        analysis for run in runs for analysis in run.values()
+    ):
+        return
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
         embedders: dict[str, SentenceTransformer] = {}
@@ -190,13 +194,6 @@ def main() -> None:
                 f"{m['mrr']:.4f} | {m['hinglish_recall_at_4']:.4f} | "
                 f"{m['min_correct_in_scope']:.4f} | {m['max_top_oos']:.4f} |"
             )
-
-        all_queries = [x["query"] for x in harder] + oos
-        print("\nRunning 3 independent Gemini analyzer passes for summary-mode variance...")
-        runs: list[dict[str, TicketAnalysis]] = []
-        for r_idx in range(1, 4):
-            print(f"Pass {r_idx}/3:", flush=True)
-            runs.append(_analyze_paced(all_queries))
 
         print("\n=== MODEL x QUERY-MODE GRID (Run 1 for summary, raw=deterministic) ===")
         print("| Model | Mode | Recall@1 | Recall@4 | MRR | Hinglish R@4 | Min Correct In-Scope | Max Top OOS |")
