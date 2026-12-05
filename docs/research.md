@@ -9,6 +9,16 @@ We evaluated the system on fixed, threshold-tuned query sets: `data/eval_queries
 2. **Model × Query-Mode Grid**: `(all-MiniLM-L6-v2, intfloat/multilingual-e5-small)` × `(raw, summary)`, measuring `Recall@1`, `Recall@4`, `MRR`, `Hinglish Recall@4`, and score margins (`Min Correct In-Scope` vs `Max Top OOS`).
 3. **Summary-Mode Variance (3 Passes)**: `all-MiniLM-L6-v2` + `summary` was evaluated in 3 passes; pass 1 used cached analyses and passes 2–3 made fresh analyzer calls. All passes had zero fallbacks.
 
+### Alternatives Considered
+Evaluation set size: 0 (reasoning-based; not experimentally tested).
+
+| Approach | Reason for selection or non-selection |
+| :--- | :--- |
+| BM25 | Not selected; lexical matching may miss paraphrases and Hinglish phrasing. |
+| LLM-only | Not selected; lacks retrieved resolved-ticket evidence for grounding. |
+| Fine-tuning | Not selected; requires training data and ongoing model maintenance beyond this evaluation. |
+| RAG | Selected; retrieves prior resolved tickets and grounds generated responses in their resolutions. |
+
 ---
 
 ## 3. Experimental Results
@@ -69,7 +79,8 @@ Evaluation set: 12 harder in-scope queries and 5 out-of-scope queries (17 total)
 
 ---
 
-## 4. Evaluation Observations
+## 4. Failure Analysis and Evaluation Observations
+- **Observed retrieval failures**: In raw mode, `all-MiniLM-L6-v2` missed one of the 12 harder in-scope queries (`Recall@4=0.9167`) and had a minimum correct in-scope score of `0.2291`, below the selected `0.45` threshold.
 - **Hinglish & Typos in `raw` Mode**: `all-MiniLM-L6-v2` in `raw` mode scored `0.6667` Hinglish `Recall@4` and `0.2291` `Min Correct In-Scope` (failing on heavy typos). Adding `"query: "` / `"passage: "` prefixes to `intfloat/multilingual-e5-small` improved its `raw` `MRR` to `0.9583` (`Hinglish R@4=1.0000`).
 - **Injection ranking**: For the `T-1008` complaint, the raw top four include `T-1049`; summary mode returns `T-1008` first with score `0.7852`.
 - **Threshold 0.45**: On the 28-in-scope sweep, compared with 0.40, 0.45 trades one hard-query miss for catching one out-of-scope query. See Section 7.
@@ -79,7 +90,7 @@ Evaluation set: 12 harder in-scope queries and 5 out-of-scope queries (17 total)
 - `RETRIEVAL_QUERY_MODE=summary`
 - `SIMILARITY_THRESHOLD=0.45`
 
-## 6. Scope Notes
+## 6. Limitations
 - The threshold was selected on the evaluation data; no separate held-out split was used.
 - No statistical significance test was run.
 - `confidence_score` is a retrieval-similarity heuristic: `0.7 * top_score + 0.3 * mean(scores)`.

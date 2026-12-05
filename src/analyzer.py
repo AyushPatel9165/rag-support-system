@@ -89,7 +89,7 @@ class ComplaintAnalyzer:
         return client, model
 
     def analyze(self, complaint: str) -> TicketAnalysis:
-        """Analyze a complaint into TicketAnalysis, retrying once before falling back."""
+        """Analyze a complaint, retrying up to three times before falling back."""
         cleaned = sanitize_input(complaint)
         masked = mask_pii(cleaned)
         safe_text = escape_prompt_delimiters(masked)

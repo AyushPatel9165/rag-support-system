@@ -120,8 +120,10 @@ def ingest(request: Request) -> IngestResponse:
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
-        logger.exception("Ingestion failed")
-        raise HTTPException(status_code=500, detail=f"Ingestion error: {exc}") from exc
+        logger.error("Ingestion failed (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=500, detail="Knowledge base ingestion failed."
+        ) from exc
 
 
 @app.post("/resolve", response_model=PipelineResult)
@@ -143,11 +145,15 @@ def resolve(payload: ResolveRequest, request: Request) -> PipelineResult:
         logger.error("LLM request timed out: %s", exc)
         raise HTTPException(status_code=504, detail="LLM request timed out.") from exc
     except OpenAIError as exc:
-        logger.error("Upstream LLM API error: %s", exc)
-        raise HTTPException(status_code=502, detail=f"LLM provider error: {exc}") from exc
+        logger.error("Upstream LLM API error (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=502, detail="LLM provider request failed."
+        ) from exc
     except RuntimeError as exc:
-        logger.error("Configuration error: %s", exc)
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        logger.error("Configuration error (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=500, detail="RAG system configuration error."
+        ) from exc
     except Exception as exc:
-        logger.exception("Unexpected error resolving ticket")
-        raise HTTPException(status_code=500, detail=f"Resolution failed: {exc}") from exc
+        logger.error("Unexpected error resolving ticket (%s)", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Resolution failed.") from exc

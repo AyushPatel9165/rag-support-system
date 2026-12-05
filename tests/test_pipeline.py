@@ -141,6 +141,46 @@ def test_api_endpoints(
         assert invalid.status_code == 422
 
 
+def test_api_does_not_expose_resolution_exception_details(
+    pipeline_env: tuple[Settings, SupportRAGPipeline],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings, pipeline = pipeline_env
+    app.state.settings = settings
+    app.state.pipeline = pipeline
+
+    def fail_run(**kwargs: object) -> None:
+        raise RuntimeError("Private details: rahul@example.invalid 1234567890")
+
+    monkeypatch.setattr(pipeline, "run", fail_run)
+    with TestClient(app) as client:
+        response = client.post("/resolve", json={"complaint": "A test complaint"})
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "RAG system configuration error."}
+    assert "rahul@example.invalid" not in response.text
+    assert "1234567890" not in response.text
+
+
+def test_api_does_not_expose_ingestion_exception_details(
+    pipeline_env: tuple[Settings, SupportRAGPipeline],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings, _ = pipeline_env
+    app.state.settings = settings
+
+    def fail_ingestion(**kwargs: object) -> dict[str, int]:
+        raise RuntimeError("Internal path: private-data.csv")
+
+    monkeypatch.setattr("src.api.ingest_tickets", fail_ingestion)
+    with TestClient(app) as client:
+        response = client.post("/ingest")
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Knowledge base ingestion failed."}
+    assert "private-data.csv" not in response.text
+
+
 def test_logs_do_not_contain_complaint_text(
     pipeline_env: tuple[Settings, SupportRAGPipeline],
     caplog: pytest.LogCaptureFixture,
