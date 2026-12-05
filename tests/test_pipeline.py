@@ -139,6 +139,7 @@ def test_api_endpoints(
 
         invalid = client.post("/resolve", json={"complaint": "   "})
         assert invalid.status_code == 422
+        assert invalid.json() == {"detail": "Complaint input is invalid."}
 
 
 def test_api_does_not_expose_resolution_exception_details(
@@ -162,22 +163,45 @@ def test_api_does_not_expose_resolution_exception_details(
     assert "1234567890" not in response.text
 
 
+@pytest.mark.parametrize(
+    ("failure", "expected_status", "expected_detail"),
+    [
+        (
+            FileNotFoundError("Private path: private-data.csv"),
+            404,
+            "Knowledge base file not found.",
+        ),
+        (
+            ValueError("Invalid schema in private-data.csv"),
+            422,
+            "Knowledge base data is invalid.",
+        ),
+        (
+            RuntimeError("Internal path: private-data.csv"),
+            500,
+            "Knowledge base ingestion failed.",
+        ),
+    ],
+)
 def test_api_does_not_expose_ingestion_exception_details(
     pipeline_env: tuple[Settings, SupportRAGPipeline],
     monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+    expected_status: int,
+    expected_detail: str,
 ) -> None:
     settings, _ = pipeline_env
     app.state.settings = settings
 
     def fail_ingestion(**kwargs: object) -> dict[str, int]:
-        raise RuntimeError("Internal path: private-data.csv")
+        raise failure
 
     monkeypatch.setattr("src.api.ingest_tickets", fail_ingestion)
     with TestClient(app) as client:
         response = client.post("/ingest")
 
-    assert response.status_code == 500
-    assert response.json() == {"detail": "Knowledge base ingestion failed."}
+    assert response.status_code == expected_status
+    assert response.json() == {"detail": expected_detail}
     assert "private-data.csv" not in response.text
 
 

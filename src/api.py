@@ -116,9 +116,13 @@ def ingest(request: Request) -> IngestResponse:
         summary = ingest_tickets(settings=cfg)
         return IngestResponse(**summary)
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=404, detail="Knowledge base file not found."
+        ) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=422, detail="Knowledge base data is invalid."
+        ) from exc
     except Exception as exc:
         logger.error("Ingestion failed (%s)", type(exc).__name__)
         raise HTTPException(
@@ -132,7 +136,9 @@ def resolve(payload: ResolveRequest, request: Request) -> PipelineResult:
     try:
         cleaned = sanitize_input(payload.complaint)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=422, detail="Complaint input is invalid."
+        ) from exc
 
     pipeline = _get_pipeline(request)
     try:

@@ -114,7 +114,9 @@ curl -s -X POST http://127.0.0.1:8000/resolve \
 
 - **Evaluation results:** Experiments 1–3 use 12 harder in-scope and 5 out-of-scope queries (17 total); the full retrieval sweep uses 28 in-scope (including those 12) and 5 out-of-scope queries; injection ranking uses 3 injection-in-complaint cases. At summary threshold `0.45`, Hard-12 Recall@4 is `0.9167` and OOS correct escalation is `1.0000`; at `0.40`, the values are `1.0000` and `0.8000`.
 - **Summary-mode results:** In three passes, Recall@4 was `1.0000` each time and mean MRR was `0.9398` (range `0.9028–0.9583`). Pass 1 reused cached analyzer results.
-- **Summary-mode limitation:** summary mode ka retrieval Gemini ke wording par depend karta hai; ek observed run mein canonical query escalate hui. That run summarized “deducted” as “charged”; four paced repeats subsequently retrieved T-1002 without escalation, so the existing `summary` default remains.
+- **Retrieval defaults:** `SIMILARITY_THRESHOLD=0.45` and `RETRIEVAL_QUERY_MODE=summary`.
+- **Summary-mode limitation:** summary mode ka retrieval Gemini ke wording par depend karta hai. An earlier canonical-query run escalated after “deducted” was rendered as “charged”; four subsequent paced repeats retrieved T-1002. In this review, two live canonical requests returned one T-1002 retrieval and one escalation after the same wording shift. Failure rate not measured; `RETRIEVAL_QUERY_MODE=summary` remains the default.
+- **Threshold limitation:** a relevant ticket scoring just below `0.45` can be filtered out, potentially leaving a less relevant match instead of triggering escalation.
 - **Raw-mode harder-query performance:** On the 12 harder queries, `all-MiniLM-L6-v2` raw mode scored Recall@4 `0.9167`, MRR `0.8750`, and Hinglish Recall@4 `0.6667`.
 - **Injection ranking:** For the `T-1008` complaint, the raw top four include `T-1049`; summary mode returns `T-1008` first with score `0.7852`.
 - **Single-node ChromaDB:** Local `PersistentClient` is suited for small-to-medium KBs; high-concurrency production deployments should use a client/server Chroma instance or managed vector DB.
