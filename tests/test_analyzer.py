@@ -91,7 +91,6 @@ def test_analyzer_falls_back_to_defaults_after_two_failures() -> None:
 def test_analyzer_429_uses_exponential_backoff_then_reports_fallback(
     monkeypatch, capsys
 ) -> None:
-    """Three HTTP 429 responses back off before fallback, which is reported invalid."""
     delays: list[float] = []
 
     class _RateLimitedCompletions:
@@ -121,7 +120,6 @@ def test_analyzer_429_uses_exponential_backoff_then_reports_fallback(
 
 
 def test_analyzer_429_honors_retry_after_header(monkeypatch) -> None:
-    """A server-provided retry delay takes precedence over exponential backoff."""
     delays: list[float] = []
 
     class _RateLimitedCompletions:

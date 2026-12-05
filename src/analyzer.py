@@ -157,7 +157,6 @@ class ComplaintAnalyzer:
 
 
 def _retry_delay_seconds(error: OpenAIError, attempt: int) -> float:
-    """Return a server-provided retry delay or a bounded exponential backoff."""
     response = getattr(error, "response", None)
     headers = getattr(response, "headers", {})
     header_items = headers.items() if hasattr(headers, "items") else ()

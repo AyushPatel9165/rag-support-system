@@ -142,7 +142,6 @@ def _analyze_paced(
     *,
     use_cache: bool = True,
 ) -> dict[str, TicketAnalysis]:
-    """Analyze unique queries with pacing and an optional persistent cache."""
     settings = get_settings().model_copy(
         update={"llm_timeout_seconds": 20.0, "llm_max_retries": 0}
     )

@@ -1,5 +1,3 @@
-"""Tests for evaluation analyzer caching and pacing configuration."""
-
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -12,7 +10,6 @@ from src.eval_utils import analyze_queries, get_pace_seconds
 def test_analyze_queries_reuses_successful_cached_results(
     tmp_path, monkeypatch
 ) -> None:
-    """A later evaluation run reuses a successful response without another API call."""
     monkeypatch.setenv("EVAL_LLM_PACE_SECONDS", "0")
 
     class _Completions:

@@ -1,5 +1,3 @@
-"""Shared analyzer caching and validity reporting for evaluation scripts."""
-
 from __future__ import annotations
 
 import hashlib
@@ -19,7 +17,6 @@ DEFAULT_PACE_SECONDS = 5.0
 
 
 def get_pace_seconds() -> float:
-    """Read the configurable delay between uncached analyzer calls."""
     raw_value = os.getenv("EVAL_LLM_PACE_SECONDS", str(DEFAULT_PACE_SECONDS))
     try:
         pace_seconds = float(raw_value)
@@ -66,7 +63,6 @@ def analyze_queries(
     use_cache: bool = True,
     cache_path: Path = ANALYZER_CACHE_PATH,
 ) -> dict[str, TicketAnalysis]:
-    """Analyze unique queries, pacing API calls and caching only successful results."""
     unique_queries = list(dict.fromkeys(queries))
     persisted_cache = _read_cache(cache_path)
     analyses: dict[str, TicketAnalysis] = {}
@@ -105,7 +101,6 @@ def analyze_queries(
 
 
 def report_fallback_status(analyses: Iterable[TicketAnalysis]) -> bool:
-    """Print the analyzer fallback count and return whether the run is invalid."""
     fallback_count = sum(analysis.used_fallback for analysis in analyses)
     print(f"Analyzer fallback count (used_fallback): {fallback_count}", flush=True)
     if fallback_count:
