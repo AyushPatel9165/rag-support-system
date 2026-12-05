@@ -11,7 +11,7 @@ from src.analyzer import ComplaintAnalyzer, TicketAnalysis
 from src.config import Settings, get_settings
 from src.generator import SolutionGenerator
 from src.retriever import RetrievedTicket, TicketRetriever
-from src.security import sanitize_input
+from src.security import mask_pii, sanitize_input
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +63,23 @@ def derive_confidence(
     return "low"
 
 
+def build_retrieval_query(
+    cleaned_complaint: str,
+    analysis: TicketAnalysis,
+    mode: Literal["raw", "summary", "hybrid"],
+) -> str:
+    """Build the retrieval query from masked complaint and/or analyzer summary.
+
+    Falls back to the raw masked complaint if the analyzer fell back to defaults.
+    """
+    masked_raw = mask_pii(cleaned_complaint)
+    if analysis.used_fallback or mode == "raw":
+        return masked_raw
+    if mode == "summary":
+        return analysis.summary
+    return f"{analysis.summary}\n{masked_raw}"
+
+
 class SupportRAGPipeline:
     """Orchestrates complaint analysis, ChromaDB retrieval, and LLM generation."""
 
@@ -90,8 +107,13 @@ class SupportRAGPipeline:
         logger.info("Pipeline processing complaint (length=%d).", len(cleaned))
 
         analysis = self.analyzer.analyze(cleaned)
+        retrieval_query = build_retrieval_query(
+            cleaned_complaint=cleaned,
+            analysis=analysis,
+            mode=self.settings.retrieval_query_mode,
+        )
         retrieved = self.retriever.retrieve(
-            query=cleaned,
+            query=retrieval_query,
             top_k=top_k,
             category_filter=category_filter,
         )

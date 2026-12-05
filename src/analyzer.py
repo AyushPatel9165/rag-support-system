@@ -44,6 +44,7 @@ class TicketAnalysis(BaseModel):
     priority: Literal["low", "medium", "high"] = Field(default="medium")
     sentiment: Literal["negative", "neutral", "positive"] = Field(default="neutral")
     summary: str = Field(..., min_length=1)
+    used_fallback: bool = Field(default=False, exclude=True)
 
 
 _ANALYZER_PROMPT = """Classify the customer complaint inside <untrusted_complaint> tags.
@@ -133,4 +134,5 @@ class ComplaintAnalyzer:
             priority="medium",
             sentiment="neutral",
             summary=masked[:160],
+            used_fallback=True,
         )

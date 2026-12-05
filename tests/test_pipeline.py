@@ -26,11 +26,18 @@ class _MockCompletions:
     def create(self, **kwargs: object) -> SimpleNamespace:
         messages = kwargs.get("messages", [])
         system_msg = str(messages[0].get("content", "")) if messages else ""
-        content = (
-            self._analyzer_json
-            if "strict JSON classifier" in system_msg
-            else self._solution_text
-        )
+        user_msg = str(messages[1].get("content", "")) if len(messages) > 1 else ""
+        if "strict JSON classifier" in system_msg:
+            if "golden retriever" in user_msg.lower():
+                content = (
+                    '{"category": "general", "priority": "low", '
+                    '"sentiment": "neutral", '
+                    '"summary": "Customer wants to adopt a golden retriever puppy."}'
+                )
+            else:
+                content = self._analyzer_json
+        else:
+            content = self._solution_text
         return SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
         )
@@ -198,3 +205,76 @@ def test_pii_masked_in_both_analyzer_and_generator_prompts(
         assert "9876543210" not in prompt
         assert "[MASKED_EMAIL]" in prompt
         assert "[MASKED_PHONE]" in prompt
+
+
+def test_retrieval_query_uses_summary_when_analyzer_succeeds(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    """Retrieval query uses analyzer summary in 'summary' mode, and raw on fallback."""
+    chroma_dir = tmp_path_factory.mktemp("chroma_query_mode")
+    settings = Settings(
+        chroma_dir=str(chroma_dir),
+        chroma_collection="test_query_mode",
+        similarity_threshold=0.35,
+        retrieval_query_mode="summary",
+    )
+    embedder = SentenceTransformer("all-MiniLM-L6-v2")
+    ingest_tickets(settings=settings, embedder=embedder)
+
+    class _SpyRetriever(TicketRetriever):
+        def __init__(self) -> None:
+            super().__init__(settings=settings, embedder=embedder)
+            self.queries: list[str] = []
+
+        def retrieve(self, query: str, **kwargs: object) -> list:  # type: ignore[override]
+            self.queries.append(query)
+            return super().retrieve(query, **kwargs)
+
+    spy_retriever = _SpyRetriever()
+    ok_client = SimpleNamespace(
+        chat=SimpleNamespace(
+            completions=SimpleNamespace(
+                create=lambda **kw: SimpleNamespace(
+                    choices=[
+                        SimpleNamespace(
+                            message=SimpleNamespace(
+                                content=(
+                                    '{"category": "billing", "priority": "high", '
+                                    '"sentiment": "negative", '
+                                    '"summary": "Customer was charged twice on checkout."}'
+                                )
+                                if "strict JSON classifier" in str(kw["messages"][0]["content"])
+                                else "1. Void duplicate hold [T-1001]."
+                            )
+                        )
+                    ]
+                )
+            )
+        )
+    )
+    pipeline = SupportRAGPipeline(
+        settings=settings,
+        analyzer=ComplaintAnalyzer(settings=settings, llm_client=ok_client, model_name="mock"),
+        retriever=spy_retriever,
+        generator=SolutionGenerator(settings=settings, llm_client=ok_client, model_name="mock"),
+    )
+    pipeline.run("Mera paisa kat gaya par order confirm nahi hua")
+    assert spy_retriever.queries[0] == "Customer was charged twice on checkout."
+
+    bad_client = SimpleNamespace(
+        chat=SimpleNamespace(
+            completions=SimpleNamespace(
+                create=lambda **kw: SimpleNamespace(
+                    choices=[SimpleNamespace(message=SimpleNamespace(content="not-json"))]
+                )
+            )
+        )
+    )
+    fallback_pipeline = SupportRAGPipeline(
+        settings=settings,
+        analyzer=ComplaintAnalyzer(settings=settings, llm_client=bad_client, model_name="mock"),
+        retriever=spy_retriever,
+        generator=SolutionGenerator(settings=settings, llm_client=ok_client, model_name="mock"),
+    )
+    fallback_pipeline.run("Mera paisa kat gaya rahul@gmail.com")
+    assert spy_retriever.queries[1] == "Mera paisa kat gaya [MASKED_EMAIL]"

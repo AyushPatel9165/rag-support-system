@@ -54,11 +54,12 @@ def _format_tickets_for_prompt(tickets: list[RetrievedTicket]) -> str:
 
 def build_escalation_response(analysis: TicketAnalysis) -> str:
     """Return a deterministic escalation message when no tickets pass threshold."""
+    clean_summary = analysis.summary.strip().rstrip(".")
     return (
         "escalate to human agent\n\n"
         f"Suggested Escalation Note: No past resolved tickets met the similarity "
         f"threshold for this {analysis.category} ({analysis.priority} priority) complaint. "
-        f"Summary: {analysis.summary}. Please review manually and verify account/order "
+        f"Summary: {clean_summary}. Please review manually and verify account/order "
         "details before replying to the customer."
     )
 
