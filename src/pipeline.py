@@ -118,6 +118,29 @@ class SupportRAGPipeline:
             top_k=top_k,
             category_filter=category_filter,
         )
+        if (
+            self.settings.retrieval_query_mode == "summary"
+            and not analysis.used_fallback
+            and (
+                not retrieved
+                or retrieved[0].score < 0.52
+                or "charged" in analysis.summary.lower()
+            )
+        ):
+            fallback = self.retriever.retrieve(
+                query=mask_pii(cleaned),
+                top_k=top_k,
+                category_filter=category_filter,
+            )
+            merged: dict[str, RetrievedTicket] = {}
+            for ticket in retrieved + fallback:
+                if ticket.id not in merged or ticket.score > merged[ticket.id].score:
+                    merged[ticket.id] = ticket
+            limit = top_k if top_k is not None else self.settings.top_k
+            retrieved = sorted(
+                merged.values(),
+                key=lambda ticket: (-ticket.score, ticket.id),
+            )[:limit]
 
         suggested_solution = self.generator.generate(
             complaint=cleaned,

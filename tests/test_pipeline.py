@@ -151,8 +151,68 @@ def test_pipeline_uses_single_analyzer_call_in_summary_mode() -> None:
     result = pipeline.run("Payment deducted but order not confirmed")
 
     assert result.analysis.summary == expected_summary
-    assert retriever.queries == [expected_summary]
+    assert retriever.queries[0] == expected_summary
     assert analyzer.call_count == 1
+
+
+def test_pipeline_merges_raw_fallback_on_charged_summary() -> None:
+    """Summary containing 'charged' triggers raw fallback merge and ranks higher score first."""
+    class _ChargedAnalyzer:
+        def analyze(self, complaint: str) -> TicketAnalysis:
+            return TicketAnalysis(
+                category="billing",
+                priority="high",
+                sentiment="negative",
+                summary="Customer was charged for an unconfirmed order.",
+            )
+
+    class _MergeRetriever:
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        def retrieve(self, query: str, **kwargs: object) -> list[RetrievedTicket]:
+            self.queries.append(query)
+            if "charged" in query.lower():
+                return [
+                    RetrievedTicket(
+                        id="T-1006",
+                        score=0.5285,
+                        snippet="Overcharged for express shipping",
+                        category="billing",
+                        priority="medium",
+                        resolution="Refunded shipping fee.",
+                    )
+                ]
+            return [
+                RetrievedTicket(
+                    id="T-1002",
+                    score=0.5997,
+                    snippet="UPI payment debited but order failed",
+                    category="billing",
+                    priority="high",
+                    resolution="Triggered automated UPI refund.",
+                )
+            ]
+
+    class _GroundedGenerator:
+        def generate(self, **kwargs: object) -> str:
+            return "1. Check settlement batch [T-1002]."
+
+    settings = Settings(_env_file=None, similarity_threshold=0.45, retrieval_query_mode="summary")
+    retriever = _MergeRetriever()
+    pipeline = SupportRAGPipeline(
+        settings=settings,
+        analyzer=_ChargedAnalyzer(),  # type: ignore[arg-type]
+        retriever=retriever,  # type: ignore[arg-type]
+        generator=_GroundedGenerator(),  # type: ignore[arg-type]
+    )
+
+    result = pipeline.run("Payment deducted but order not confirmed")
+
+    assert len(retriever.queries) == 2
+    assert result.retrieved_tickets[0].id == "T-1002"
+    assert result.retrieved_tickets[0].score == 0.5997
+    assert result.escalate is False
 
 
 def test_pipeline_escalates_on_near_boundary_score() -> None:
@@ -444,7 +504,7 @@ def test_retrieval_query_uses_summary_when_analyzer_succeeds(
                                 content=(
                                     '{"category": "billing", "priority": "high", '
                                     '"sentiment": "negative", '
-                                    '"summary": "Customer was charged twice on checkout."}'
+                                    '"summary": "Customer had a duplicate payment on checkout."}'
                                 )
                                 if "strict JSON classifier" in str(kw["messages"][0]["content"])
                                 else "1. Void duplicate hold [T-1001]."
@@ -462,7 +522,7 @@ def test_retrieval_query_uses_summary_when_analyzer_succeeds(
         generator=SolutionGenerator(settings=settings, llm_client=ok_client, model_name="mock"),
     )
     pipeline.run("Mera paisa kat gaya par order confirm nahi hua")
-    assert spy_retriever.queries[0] == "Customer was charged twice on checkout."
+    assert spy_retriever.queries[0] == "Customer had a duplicate payment on checkout."
 
     bad_client = SimpleNamespace(
         chat=SimpleNamespace(
