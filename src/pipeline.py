@@ -127,11 +127,24 @@ class SupportRAGPipeline:
 
         confidence = derive_confidence(retrieved, self.settings.similarity_threshold)
         confidence_score = derive_confidence_score(retrieved)
+        near_boundary = bool(
+            retrieved and (retrieved[0].score - self.settings.similarity_threshold) < 0.05
+        )
+        if near_boundary:
+            logger.warning(
+                "Near-boundary retrieval score (top_score=%.4f, threshold=%.4f); escalating.",
+                retrieved[0].score,
+                self.settings.similarity_threshold,
+            )
+
         escalate = (
             not retrieved
+            or near_boundary
             or "escalate to human agent" in suggested_solution.lower()
         )
-        if escalate and confidence != "low":
+        if near_boundary and retrieved:
+            confidence = "medium"
+        elif escalate and confidence != "low":
             confidence = "low"
 
         return PipelineResult(

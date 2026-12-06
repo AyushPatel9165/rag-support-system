@@ -155,6 +155,48 @@ def test_pipeline_uses_single_analyzer_call_in_summary_mode() -> None:
     assert analyzer.call_count == 1
 
 
+def test_pipeline_escalates_on_near_boundary_score() -> None:
+    """Top score within 0.05 above threshold triggers medium confidence + escalate=True."""
+    class _FixedAnalyzer:
+        def analyze(self, complaint: str) -> TicketAnalysis:
+            return TicketAnalysis(
+                category="billing",
+                priority="high",
+                sentiment="negative",
+                summary="Customer was charged for an unconfirmed order.",
+            )
+
+    class _NearBoundaryRetriever:
+        def retrieve(self, query: str, **kwargs: object) -> list[RetrievedTicket]:
+            return [
+                RetrievedTicket(
+                    id="T-1004",
+                    score=0.48,
+                    snippet="Subject: Unrecognized monthly charge on card...",
+                    category="billing",
+                    priority="high",
+                    resolution="Audited billing history...",
+                )
+            ]
+
+    class _GroundedGenerator:
+        def generate(self, **kwargs: object) -> str:
+            return "1. Audit billing history [T-1004]."
+
+    settings = Settings(_env_file=None, similarity_threshold=0.45, retrieval_query_mode="summary")
+    pipeline = SupportRAGPipeline(
+        settings=settings,
+        analyzer=_FixedAnalyzer(),  # type: ignore[arg-type]
+        retriever=_NearBoundaryRetriever(),  # type: ignore[arg-type]
+        generator=_GroundedGenerator(),  # type: ignore[arg-type]
+    )
+
+    result = pipeline.run("Payment deducted but order not confirmed")
+
+    assert result.confidence == "medium"
+    assert result.escalate is True
+
+
 def test_generator_passes_configured_seed_only_for_openai() -> None:
     class _SeedCapturingCompletions:
         def __init__(self) -> None:

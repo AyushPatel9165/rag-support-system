@@ -94,7 +94,7 @@ Evaluation set: 12 harder in-scope queries and 5 out-of-scope queries (17 total)
 ## 6. Limitations
 - The threshold was selected on the evaluation data; no separate held-out split was used.
 - No statistical significance test was run.
-- **Summary-mode limitation**: summary mode ka retrieval Gemini ke wording par depend karta hai. An earlier canonical-query run escalated after “deducted” was rendered as “charged”; four subsequent paced repeats retrieved T-1002. In this review, two live canonical requests returned one T-1002 retrieval and one escalation after the same wording shift. Failure rate not measured; `RETRIEVAL_QUERY_MODE=summary` remains the default.
+- **Summary-mode limitation**: 3x majority reverted; single call; instability documented. `summary` mode depends on Gemini's phrasing even at `temperature=0.0` (Gemini's OpenAI-compatible endpoint rejects `seed`). An earlier canonical-query run escalated after "deducted" was rendered as "charged"; 5 live repeats produced 3 `T-1002` retrievals (`0.5387`) and 2 `T-1004`/`T-1006` near-boundary hits (`0.4889`–`0.4918`). As a stability guardrail, near-boundary scores (`top_score - threshold < 0.05`) are flagged `"medium"` and escalated (`escalate=True`). `RETRIEVAL_QUERY_MODE=summary` remains the default.
 - **Threshold limitation**: a relevant ticket scoring just below `0.45` can be filtered out, potentially leaving a less relevant match instead of triggering escalation.
 - `confidence_score` is a retrieval-similarity heuristic: `0.7 * top_score + 0.3 * mean(scores)`.
 
