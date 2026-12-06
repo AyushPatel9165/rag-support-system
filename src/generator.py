@@ -117,10 +117,10 @@ class SolutionGenerator:
         )
 
         client, model = self._get_client_and_model()
-        response = client.chat.completions.create(
-            model=model,
-            temperature=0.2,
-            messages=[
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "temperature": 0.2,
+            "messages": [
                 {
                     "role": "system",
                     "content": (
@@ -130,5 +130,8 @@ class SolutionGenerator:
                 },
                 {"role": "user", "content": prompt},
             ],
-        )
+        }
+        if self.settings.llm_provider == "openai":
+            kwargs["seed"] = self.settings.seed
+        response = client.chat.completions.create(**kwargs)
         return (response.choices[0].message.content or "").strip()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sentence_transformers import SentenceTransformer
@@ -78,3 +79,40 @@ def test_retriever_threshold_and_category_filter(
 
     truncated = truncate_at_word_boundary("hello world example snippet", max_length=15)
     assert truncated == "hello world..."
+
+
+def test_retriever_deduplicates_and_orders_by_score_then_ticket_id() -> None:
+    class _Embedder:
+        def encode(self, *args: object, **kwargs: object) -> SimpleNamespace:
+            return SimpleNamespace(tolist=lambda: [[0.1, 0.2]])
+
+    class _Collection:
+        def count(self) -> int:
+            return 4
+
+        def query(self, **kwargs: object) -> dict[str, list[list[object]]]:
+            return {
+                "ids": [["T-3", "T-2", "T-1", "T-1"]],
+                "documents": [["third", "second", "first-low", "first-high"]],
+                "metadatas": [
+                    [
+                        {"resolution": "R3"},
+                        {"resolution": "R2"},
+                        {"resolution": "R1-low"},
+                        {"resolution": "R1-high"},
+                    ]
+                ],
+                "distances": [[0.2, 0.2, 0.3, 0.1]],
+            }
+
+    retriever = TicketRetriever(
+        settings=Settings(_env_file=None, similarity_threshold=0.0),
+        embedder=_Embedder(),  # type: ignore[arg-type]
+        collection=_Collection(),
+    )
+
+    results = retriever.retrieve("payment issue", top_k=4)
+
+    assert [ticket.id for ticket in results] == ["T-1", "T-2", "T-3"]
+    assert [ticket.score for ticket in results] == [0.9, 0.8, 0.8]
+    assert results[0].resolution == "R1-high"

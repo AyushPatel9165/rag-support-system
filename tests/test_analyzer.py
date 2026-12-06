@@ -18,8 +18,10 @@ class _QueuedCompletions:
     def __init__(self, responses: list[str]) -> None:
         self._responses = list(responses)
         self.prompts: list[str] = []
+        self.calls: list[dict[str, object]] = []
 
     def create(self, **kwargs: object) -> SimpleNamespace:
+        self.calls.append(kwargs)
         messages = kwargs.get("messages", [])
         if isinstance(messages, list) and len(messages) > 1:
             self.prompts.append(str(messages[1].get("content", "")))
@@ -34,6 +36,10 @@ class _MockClient:
         self.chat = SimpleNamespace(completions=_QueuedCompletions(responses))
 
 
+def test_settings_seed_defaults_to_42() -> None:
+    assert Settings(_env_file=None).seed == 42
+
+
 def test_analyzer_valid_json_and_pii_masking() -> None:
     """Analyzer masks PII before calling LLM and parses valid JSON."""
     client = _MockClient(
@@ -44,7 +50,11 @@ def test_analyzer_valid_json_and_pii_masking() -> None:
             )
         ]
     )
-    analyzer = ComplaintAnalyzer(settings=Settings(), llm_client=client, model_name="mock")
+    analyzer = ComplaintAnalyzer(
+        settings=Settings(_env_file=None, llm_provider="gemini", seed=17),
+        llm_client=client,
+        model_name="mock",
+    )
     result = analyzer.analyze(
         "Double charge! Email me at alice@example.com or call +1 555-234-5678."
     )
@@ -52,10 +62,27 @@ def test_analyzer_valid_json_and_pii_masking() -> None:
     assert result.category == "billing"
     assert result.priority == "high"
     assert result.sentiment == "negative"
+    assert "seed" not in client.chat.completions.calls[0]
     sent_prompt = client.chat.completions.prompts[0]
     assert "alice@example.com" not in sent_prompt
     assert "555-234-5678" not in sent_prompt
     assert "[MASKED_EMAIL]" in sent_prompt
+
+    openai_client = _MockClient(
+        [
+            (
+                '{"category": "billing", "priority": "high", "sentiment": "negative", '
+                '"summary": "Customer was charged twice."}'
+            )
+        ]
+    )
+    openai_analyzer = ComplaintAnalyzer(
+        settings=Settings(_env_file=None, llm_provider="openai", seed=17),
+        llm_client=openai_client,
+        model_name="mock",
+    )
+    openai_analyzer.analyze("Double charge!")
+    assert openai_client.chat.completions.calls[0]["seed"] == 17
 
 
 def test_analyzer_retries_once_then_succeeds() -> None:

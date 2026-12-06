@@ -107,6 +107,7 @@ class SupportRAGPipeline:
         logger.info("Pipeline processing complaint (length=%d).", len(cleaned))
 
         analysis = self.analyzer.analyze(cleaned)
+
         retrieval_query = build_retrieval_query(
             cleaned_complaint=cleaned,
             analysis=analysis,

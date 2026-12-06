@@ -94,21 +94,23 @@ class TicketRetriever:
         metas = raw.get("metadatas", [[]])[0]
         distances = raw.get("distances", [[]])[0]
 
-        results: list[RetrievedTicket] = []
+        results_by_id: dict[str, RetrievedTicket] = {}
         for tid, doc, meta, dist in zip(ids, docs, metas, distances, strict=True):
             score = round(max(0.0, min(1.0, 1.0 - float(dist))), 4)
             if score < threshold:
                 continue
             meta_dict = meta or {}
             snippet = f"{doc} | Resolution: {meta_dict.get('resolution', '')}"
-            results.append(
-                RetrievedTicket(
-                    id=str(tid),
-                    score=score,
-                    snippet=truncate_at_word_boundary(snippet, max_length=360),
-                    category=str(meta_dict.get("category", "general")),
-                    priority=str(meta_dict.get("priority", "medium")),
-                    resolution=str(meta_dict.get("resolution", "")),
-                )
+            ticket = RetrievedTicket(
+                id=str(tid),
+                score=score,
+                snippet=truncate_at_word_boundary(snippet, max_length=360),
+                category=str(meta_dict.get("category", "general")),
+                priority=str(meta_dict.get("priority", "medium")),
+                resolution=str(meta_dict.get("resolution", "")),
             )
-        return results
+            existing = results_by_id.get(ticket.id)
+            if existing is None or ticket.score > existing.score:
+                results_by_id[ticket.id] = ticket
+
+        return sorted(results_by_id.values(), key=lambda ticket: (-ticket.score, ticket.id))

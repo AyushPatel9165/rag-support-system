@@ -9,13 +9,13 @@ import pytest
 from fastapi.testclient import TestClient
 from sentence_transformers import SentenceTransformer
 
-from src.analyzer import ComplaintAnalyzer
+from src.analyzer import ComplaintAnalyzer, TicketAnalysis
 from src.api import app
 from src.config import Settings
 from src.generator import SolutionGenerator
 from src.ingest import ingest_tickets
 from src.pipeline import SupportRAGPipeline
-from src.retriever import TicketRetriever
+from src.retriever import RetrievedTicket, TicketRetriever
 
 
 class _MockCompletions:
@@ -108,6 +108,100 @@ def test_pipeline_out_of_scope_escalation(
     assert result.confidence_score == 0.0
     assert result.retrieved_tickets == []
     assert "escalate to human agent" in result.suggested_solution.lower()
+
+
+def test_pipeline_uses_single_analyzer_call_in_summary_mode() -> None:
+    expected_summary = "Payment was deducted but the order was not confirmed."
+
+    class _SingleCallAnalyzer:
+        def __init__(self) -> None:
+            self.call_count = 0
+
+        def analyze(self, complaint: str) -> TicketAnalysis:
+            self.call_count += 1
+            return TicketAnalysis(
+                category="billing",
+                priority="high",
+                sentiment="negative",
+                summary=expected_summary,
+            )
+
+    class _RecordingRetriever:
+        def __init__(self) -> None:
+            self.queries: list[str] = []
+
+        def retrieve(self, query: str, **kwargs: object) -> list[RetrievedTicket]:
+            self.queries.append(query)
+            return []
+
+    class _EscalatingGenerator:
+        def generate(self, **kwargs: object) -> str:
+            return "escalate to human agent"
+
+    settings = Settings(_env_file=None, retrieval_query_mode="summary")
+    analyzer = _SingleCallAnalyzer()
+    retriever = _RecordingRetriever()
+    pipeline = SupportRAGPipeline(
+        settings=settings,
+        analyzer=analyzer,  # type: ignore[arg-type]
+        retriever=retriever,  # type: ignore[arg-type]
+        generator=_EscalatingGenerator(),  # type: ignore[arg-type]
+    )
+
+    result = pipeline.run("Payment deducted but order not confirmed")
+
+    assert result.analysis.summary == expected_summary
+    assert retriever.queries == [expected_summary]
+    assert analyzer.call_count == 1
+
+
+def test_generator_passes_configured_seed_only_for_openai() -> None:
+    class _SeedCapturingCompletions:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, object]] = []
+
+        def create(self, **kwargs: object) -> SimpleNamespace:
+            self.calls.append(kwargs)
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="Resolution"))]
+            )
+
+    ticket = RetrievedTicket(
+        id="T-1",
+        score=0.8,
+        snippet="Order payment issue",
+        category="billing",
+        priority="high",
+        resolution="Verify payment status",
+    )
+
+    gemini_completions = _SeedCapturingCompletions()
+    gemini_client = SimpleNamespace(chat=SimpleNamespace(completions=gemini_completions))
+    gemini_generator = SolutionGenerator(
+        settings=Settings(_env_file=None, llm_provider="gemini", seed=17),
+        llm_client=gemini_client,
+        model_name="mock",
+    )
+    assert gemini_generator.generate(
+        complaint="Payment was deducted",
+        analysis=TicketAnalysis(summary="Payment deducted"),
+        retrieved_tickets=[ticket],
+    ) == "Resolution"
+    assert "seed" not in gemini_completions.calls[0]
+
+    openai_completions = _SeedCapturingCompletions()
+    openai_client = SimpleNamespace(chat=SimpleNamespace(completions=openai_completions))
+    openai_generator = SolutionGenerator(
+        settings=Settings(_env_file=None, llm_provider="openai", seed=17),
+        llm_client=openai_client,
+        model_name="mock",
+    )
+    assert openai_generator.generate(
+        complaint="Payment was deducted",
+        analysis=TicketAnalysis(summary="Payment deducted"),
+        retrieved_tickets=[ticket],
+    ) == "Resolution"
+    assert openai_completions.calls[0]["seed"] == 17
 
 
 def test_api_endpoints(
@@ -264,6 +358,9 @@ def test_pii_masked_in_both_analyzer_and_generator_prompts(
     )
 
     assert len(captured_prompts) == 2
+    assert sum(
+        "Classify the customer complaint" in prompt for prompt in captured_prompts
+    ) == 1
     for prompt in captured_prompts:
         assert "rahul@gmail.com" not in prompt
         assert "9876543210" not in prompt

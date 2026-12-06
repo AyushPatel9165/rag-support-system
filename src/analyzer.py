@@ -104,17 +104,20 @@ class ComplaintAnalyzer:
 
         for attempt in range(3):
             try:
-                response = client.chat.completions.create(
-                    model=model,
-                    temperature=0.0,
-                    messages=[
+                kwargs: dict[str, Any] = {
+                    "model": model,
+                    "temperature": 0.0,
+                    "messages": [
                         {
                             "role": "system",
                             "content": "You are a strict JSON classifier. Output only valid JSON.",
                         },
                         {"role": "user", "content": prompt},
                     ],
-                )
+                }
+                if self.settings.llm_provider == "openai":
+                    kwargs["seed"] = self.settings.seed
+                response = client.chat.completions.create(**kwargs)
                 raw_content = (response.choices[0].message.content or "").strip()
                 cleaned_json = _CODE_FENCE_RE.sub("", raw_content).strip()
                 parsed = json.loads(cleaned_json)

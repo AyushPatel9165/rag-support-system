@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     retrieval_query_mode: Literal["raw", "summary", "hybrid"] = Field(default="summary")
     llm_timeout_seconds: float = Field(default=30.0, gt=0.0)
     llm_max_retries: int = Field(default=2, ge=0, le=5)
+    seed: int = Field(default=42)
 
     api_base_url: str = Field(default="http://127.0.0.1:8000")
 
