@@ -114,3 +114,9 @@ Evaluation set: 28 in-scope queries (including 12 harder queries) and 5 out-of-s
 
 - Compared with 0.40, 0.45 trades one hard-query miss for catching one out-of-scope query: Hard-12 Recall@4 drops from 1.0000 to 0.9167, while OOS correct escalation rises from 0.8000 to 1.0000.
 - Only runs with `used_fallback=0` are treated as valid; any run using analyzer fallbacks is invalid and its metrics are excluded.
+
+### 7.1 Latest 3-Pass Verification (`threshold=0.45`, `margin=0.05`, `fallbacks=0` across all 3 passes)
+- **Pass 1**: `Recall@4=0.9643`, `MRR=0.9643`, `FalseEsc=0.0000`, `OOSEsc=1.0000`, `MinIn=0.4499`, `MaxOOS=0.4311`
+- **Pass 2**: `Recall@4=1.0000`, `MRR=0.9821`, `FalseEsc=0.0000`, `OOSEsc=1.0000`, `MinIn=0.4713`, `MaxOOS=0.3965`
+- **Pass 3**: `Recall@4=0.9286`, `MRR=0.9286`, `FalseEsc=0.0714`, `OOSEsc=1.0000`, `MinIn=0.3944`, `MaxOOS=0.4311`
+- **3-Pass Mean (Range)**: `Recall@4=0.9643` (`0.9286..1.0000`), `MRR=0.9583` (`0.9286..0.9821`), `FalseEsc=0.0238` (`0.0000..0.0714`), `OOSEsc=1.0000` (`1.0000..1.0000`), `MinIn=0.4385` (`0.3944..0.4713`), `MaxOOS=0.4196` (`0.3965..0.4311`).
