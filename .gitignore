@@ -1,9 +1,9 @@
 .env
-chroma_db/
-__pycache__/
-*.pyc
 .venv/
-venv/
+__pycache__/
+*.py[cod]
 .pytest_cache/
-.analyzer_cache.json*
-*.swp
+.ruff_cache/
+.vscode/
+chroma_db*/
+rag-support-system/

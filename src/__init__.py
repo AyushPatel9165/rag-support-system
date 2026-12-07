@@ -1,1 +1,1 @@
-"""RAG-based Customer Support Ticket Resolution System."""
+"""AI-Powered Customer Support Ticket Resolution System using RAG."""

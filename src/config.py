@@ -1,78 +1,86 @@
-"""Configuration settings for the RAG Customer Support Ticket Resolution System."""
+"""Configuration management for the Customer Support RAG system."""
 
 from __future__ import annotations
 
+import os
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
-from pydantic import Field
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from dotenv import load_dotenv
+
+load_dotenv()
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+MAX_COMPLAINT_LENGTH = 4000
 
 
-class Settings(BaseSettings):
-    """Application configuration loaded from environment variables and .env."""
+@dataclass(frozen=True)
+class Settings:
+    """Application settings loaded from environment variables."""
 
-    model_config = SettingsConfigDict(
-        env_file=str(PROJECT_ROOT / ".env"),
-        env_file_encoding="utf-8",
-        extra="ignore",
-    )
-
-    llm_provider: Literal["gemini", "openai"] = Field(default="gemini")
-
-    gemini_api_key: str = Field(default="")
-    gemini_base_url: str = Field(
-        default="https://generativelanguage.googleapis.com/v1beta/openai/"
-    )
-    gemini_model: str = Field(default="gemini-3.5-flash-lite")
-
-    openai_api_key: str = Field(default="")
-    openai_base_url: str = Field(default="https://api.openai.com/v1")
-    openai_model: str = Field(default="gpt-4o-mini")
-
-    embed_model: str = Field(default="all-MiniLM-L6-v2")
-    chroma_dir: str = Field(default="chroma_db")
-    chroma_collection: str = Field(default="resolved_tickets")
-    kb_path: str = Field(default="data/resolved_tickets.csv")
-
-    top_k: int = Field(default=4, ge=1, le=20)
-    similarity_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
-    retrieval_query_mode: Literal["raw", "summary", "hybrid"] = Field(default="summary")
-    llm_timeout_seconds: float = Field(default=30.0, gt=0.0)
-    llm_max_retries: int = Field(default=2, ge=0, le=5)
-    seed: int = Field(default=42)
-
-    api_base_url: str = Field(default="http://127.0.0.1:8000")
+    openai_api_key: str
+    openai_base_url: str
+    openai_model: str
+    embed_model: str
+    top_k: int
+    confidence_threshold: float
+    kb_path: Path
 
     @property
-    def resolved_kb_path(self) -> Path:
-        """Return absolute path to the knowledge base CSV."""
-        path = Path(self.kb_path)
-        return path if path.is_absolute() else PROJECT_ROOT / path
+    def OPENAI_API_KEY(self) -> str:
+        """Uppercase alias for openai_api_key."""
+        return self.openai_api_key
 
     @property
-    def resolved_chroma_dir(self) -> Path:
-        """Return absolute path to the persistent ChromaDB directory."""
-        path = Path(self.chroma_dir)
-        return path if path.is_absolute() else PROJECT_ROOT / path
+    def OPENAI_BASE_URL(self) -> str:
+        """Uppercase alias for openai_base_url."""
+        return self.openai_base_url
 
-    def get_llm_credentials(self) -> tuple[str, str, str]:
-        """Return (api_key, base_url, model) for the configured LLM provider."""
-        if self.llm_provider == "openai":
-            return (
-                self.openai_api_key,
-                self.openai_base_url,
-                self.openai_model,
-            )
-        return (
-            self.gemini_api_key,
-            self.gemini_base_url,
-            self.gemini_model,
-        )
+    @property
+    def OPENAI_MODEL(self) -> str:
+        """Uppercase alias for openai_model."""
+        return self.openai_model
+
+    @property
+    def EMBED_MODEL(self) -> str:
+        """Uppercase alias for embed_model."""
+        return self.embed_model
+
+    @property
+    def TOP_K(self) -> int:
+        """Uppercase alias for top_k."""
+        return self.top_k
+
+    @property
+    def CONFIDENCE_THRESHOLD(self) -> float:
+        """Uppercase alias for confidence_threshold."""
+        return self.confidence_threshold
+
+    @property
+    def KB_PATH(self) -> Path:
+        """Uppercase alias for kb_path."""
+        return self.kb_path
 
 
 def get_settings() -> Settings:
-    """Create and return a fresh Settings instance."""
-    return Settings()
+    """Load and return application settings from environment variables."""
+    raw_kb_path = os.getenv("KB_PATH", "data/resolved_tickets.csv")
+    kb_path = Path(raw_kb_path)
+    if not kb_path.is_absolute():
+        kb_path = PROJECT_ROOT / kb_path
+
+    return Settings(
+        openai_api_key=os.getenv("OPENAI_API_KEY", ""),
+        openai_base_url=os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+        openai_model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+        # Fallback English-only model: all-MiniLM-L6-v2
+        embed_model=os.getenv(
+            "EMBED_MODEL", "paraphrase-multilingual-MiniLM-L12-v2"
+        ),
+        top_k=int(os.getenv("TOP_K", "3")),
+        confidence_threshold=float(os.getenv("CONFIDENCE_THRESHOLD", "0.35")),
+        kb_path=kb_path,
+    )
+
+
+settings = get_settings()
