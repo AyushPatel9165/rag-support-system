@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import re
 from collections import Counter
 from typing import Any
@@ -16,6 +17,11 @@ from app.ingest import TicketRow, get_chroma_collection, load_kb_rows
 from app.security import sanitize_input
 
 logger = logging.getLogger(__name__)
+
+# A ticket must have at least this dense (semantic) similarity to be returned.
+# Stops unrelated queries from passing only because BM25 (divide-by-max) always
+# gives the best lexical match a score of 1.0.
+DENSE_MIN_SCORE = float(os.getenv("DENSE_MIN_SCORE", "0.30"))
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
@@ -116,8 +122,9 @@ class HybridRetriever:
         similarity_threshold: float | None = None,
         category_filter: str | None = None,
         use_hybrid: bool = True,
+        dense_min_score: float | None = None,
     ) -> list[RetrievedTicket]:
-        """Search ChromaDB + BM25, fuse scores, and filter by similarity_threshold."""
+        """Search ChromaDB + BM25, fuse scores, and filter by threshold and dense floor."""
         cleaned = sanitize_input(query, max_length=self.settings.max_complaint_length)
         k = top_k if top_k is not None else self.settings.top_k
         threshold = (
@@ -125,6 +132,7 @@ class HybridRetriever:
             if similarity_threshold is not None
             else self.settings.similarity_threshold
         )
+        dense_floor = dense_min_score if dense_min_score is not None else DENSE_MIN_SCORE
 
         total_docs = self._collection.count()
         if total_docs == 0:
@@ -164,6 +172,8 @@ class HybridRetriever:
 
         candidates: list[RetrievedTicket] = []
         for tid, (d_score, doc, meta) in dense_scores.items():
+            if d_score < dense_floor:
+                continue
             b_score = bm25_scores.get(tid, 0.0)
             combined = round(alpha * d_score + (1.0 - alpha) * b_score, 4)
             if combined < threshold:

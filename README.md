@@ -22,10 +22,12 @@ flowchart LR
 
 ## Setup
 
-1. **Install dependencies:**
+1. **Create a Python 3.10 virtual environment and install dependencies:**
 
-   ```bash
-   pip install -r requirements.txt
+   ```powershell
+   py -3.10 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install -r requirements.txt
    ```
 
 2. **Configure `.env`:**

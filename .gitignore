@@ -7,3 +7,5 @@ __pycache__/
 .vscode/
 chroma_db*/
 rag-support-system/
+*.bak
+*_out.txt
