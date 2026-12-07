@@ -36,6 +36,7 @@ class PipelineResponse(BaseModel):
     suggested_solution: str
     confidence: Literal["high", "medium", "low"]
     escalate: bool
+    note: str | None = None
 
 
 _ANALYZE_PROMPT = """Analyze the customer complaint inside <untrusted_complaint>.
@@ -64,6 +65,17 @@ Return ONLY a valid JSON object with keys:
 - "solution": step-by-step resolution citing ticket IDs (or starting with "escalate to human" when rule 4 applies)
 - "confidence": one of "high", "medium", "low"
 - "escalate": boolean (true only when rule 4 applies)
+
+Examples:
+Example 1 (adapt similar ticket — do NOT escalate):
+Complaint: "I was billed twice for my subscription this week."
+Ticket: [T-1002 | Billing & Payments] Resolution: Checked settlement batch and confirmed one transaction failed to capture. Triggered reversal for the duplicate hold and emailed the transaction reference number to the customer.
+Output: {{"solution": "1. Check the settlement batch to confirm if one transaction failed to capture [T-1002].\\n2. Trigger a reversal for the duplicate hold [T-1002].\\n3. Email the transaction reference number to the customer [T-1002].", "confidence": "high", "escalate": false}}
+
+Example 2 (genuine escalation — unrelated topic):
+Complaint: "What is the capital of France?"
+Ticket: [T-1020 | Address Change] Resolution: Contacted local courier partner to request an address reroute.
+Output: {{"solution": "escalate to human — No retrieved ticket addresses general trivia questions.", "confidence": "low", "escalate": true}}
 
 Complaint Summary: {summary} (Category: {category}, Priority: {priority})
 
@@ -101,6 +113,14 @@ def _derive_confidence(
     if top >= threshold:
         return "medium"
     return "low"
+
+
+def _categories_match(analysis_cat: str, ticket_cat: str) -> bool:
+    a = analysis_cat.strip().lower()
+    t = ticket_cat.strip().lower()
+    if not a or not t:
+        return False
+    return a in t or t in a
 
 
 def _parse_generation_output(
@@ -235,7 +255,7 @@ class SupportPipeline:
         client = self._get_client()
         resp = client.chat.completions.create(
             model=self.settings.openai_model,
-            temperature=0.2,
+            temperature=0.0,
             messages=[
                 {
                     "role": "system",
@@ -246,9 +266,40 @@ class SupportPipeline:
         )
         raw_solution = (resp.choices[0].message.content or "").strip()
         solution, llm_conf, escalate = _parse_generation_output(raw_solution)
+        note: str | None = None
+
+        top = tickets[0]
+        if escalate and top.score >= 0.60 and _categories_match(analysis.category, top.category):
+            stricter_prompt = (
+                f"{prompt}\n\n"
+                f"STRICT INSTRUCTION: Ticket [{top.id}] ({top.category}, score={top.score:.4f}) "
+                f"addresses this same problem category. Do NOT escalate. Adapt its resolution into "
+                f"step-by-step instructions citing [{top.id}] and set \"escalate\": false."
+            )
+            retry_resp = client.chat.completions.create(
+                model=self.settings.openai_model,
+                temperature=0.0,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": "You are a grounded support assistant. Cite ticket IDs.",
+                    },
+                    {"role": "user", "content": stricter_prompt},
+                ],
+            )
+            raw_retry = (retry_resp.choices[0].message.content or "").strip()
+            solution, llm_conf, escalate = _parse_generation_output(raw_retry)
+            if escalate:
+                escalate = False
+                llm_conf = "medium"
+                note = "agent should verify"
+                solution = f"{top.resolution} [{top.id}]\n\nNote: agent should verify."
+
         score_conf = _derive_confidence(tickets, self.settings.similarity_threshold)
         if escalate:
             confidence: Literal["high", "medium", "low"] = "low"
+        elif note is not None:
+            confidence = "medium"
         else:
             confidence = min(score_conf, llm_conf, key=lambda c: _CONF_RANK[c])
 
@@ -258,4 +309,5 @@ class SupportPipeline:
             suggested_solution=solution,
             confidence=confidence,
             escalate=escalate,
+            note=note,
         )
