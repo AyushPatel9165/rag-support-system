@@ -162,7 +162,15 @@ def append_and_index_ticket(
         resolved_at=resolved_at,
     )
 
+    needs_newline = False
+    if cfg.kb_path.stat().st_size > 0:
+        with cfg.kb_path.open("rb") as rb:
+            rb.seek(-1, 2)
+            needs_newline = rb.read(1) != b"\n"
+
     with cfg.kb_path.open("a", encoding="utf-8", newline="") as handle:
+        if needs_newline:
+            handle.write("\n")
         writer = csv.writer(handle)
         writer.writerow([
             row_to_write.ticket_id,

@@ -124,8 +124,10 @@ def health(request: Request) -> HealthResponse:
 def ingest(request: Request) -> IngestResponse:
     """Trigger idempotent KB ingestion."""
     cfg: AppSettings = getattr(request.app.state, "settings", None) or get_app_settings()
+    pipeline: SupportPipeline | None = getattr(request.app.state, "pipeline", None)
+    embedder = pipeline.retriever._embedder if pipeline is not None else None
     try:
-        return IngestResponse(**ingest_kb(settings=cfg))
+        result = ingest_kb(settings=cfg, embedder=embedder)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Knowledge base file not found.") from exc
     except ValueError as exc:
@@ -133,6 +135,10 @@ def ingest(request: Request) -> IngestResponse:
     except Exception as exc:
         logger.error("Ingestion failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=500, detail="Ingestion failed.") from exc
+
+    if pipeline is not None:
+        pipeline.retriever = HybridRetriever(settings=cfg, embedder=embedder)
+    return IngestResponse(**result)
 
 
 @app.post("/tickets", response_model=CreateTicketResponse, status_code=201)
