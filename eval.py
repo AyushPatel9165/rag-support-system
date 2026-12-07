@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import logging
+import time
+
+from openai import RateLimitError
 
 from app.config import get_app_settings
 from app.ingest import get_chroma_collection, ingest_kb
+from app.pipeline import SupportPipeline
 from app.retriever import HybridRetriever
 
 logging.basicConfig(level=logging.WARNING)
@@ -143,6 +147,59 @@ def main() -> None:
         score = top1[0].score if top1 else 0.0
         tid = top1[0].id if top1 else "-"
         print(f"  - {q!r} -> {tid} (hybrid={score:.4f})")
+
+    print("\n=== END-TO-END PIPELINE ESCALATION CHECK (10 In-Scope + 5 OOS) ===")
+    if not settings.openai_api_key:
+        print("Skipped end-to-end LLM check: OPENAI_API_KEY is not set.")
+        return
+
+    pipeline = SupportPipeline(settings=settings, retriever=retriever)
+
+    def _resolve_paced(query: str):
+        for attempt in range(3):
+            try:
+                res = pipeline.resolve(query)
+                time.sleep(4.0)
+                return res
+            except RateLimitError:
+                if attempt == 2:
+                    raise
+                time.sleep(15.0)
+        raise RuntimeError("Unreachable")
+
+    in_scope_ok = 0
+    in_scope_fails: list[tuple[str, str, str]] = []
+    for q, exp in HELD_OUT_PARAPHRASES:
+        res = _resolve_paced(q)
+        if not res.escalate:
+            in_scope_ok += 1
+        else:
+            top_id = res.retrieved_tickets[0].id if res.retrieved_tickets else "-"
+            in_scope_fails.append((q, exp, f"top={top_id}, conf={res.confidence}"))
+
+    oos_ok = 0
+    oos_fails: list[tuple[str, str]] = []
+    for q in OUT_OF_SCOPE_QUERIES:
+        res = _resolve_paced(q)
+        if res.escalate:
+            oos_ok += 1
+        else:
+            top_id = res.retrieved_tickets[0].id if res.retrieved_tickets else "-"
+            oos_fails.append((q, f"top={top_id}, conf={res.confidence}"))
+
+    print(
+        f"In-Scope Non-Escalation Rate: {in_scope_ok}/{len(HELD_OUT_PARAPHRASES)} "
+        f"({in_scope_ok / len(HELD_OUT_PARAPHRASES):.4f})"
+    )
+    for q, exp, info in in_scope_fails:
+        print(f"  - Wrongly escalated: {q!r} (expected {exp}, {info})")
+
+    print(
+        f"Out-of-Scope Escalation Rate: {oos_ok}/{len(OUT_OF_SCOPE_QUERIES)} "
+        f"({oos_ok / len(OUT_OF_SCOPE_QUERIES):.4f})"
+    )
+    for q, info in oos_fails:
+        print(f"  - Failed to escalate: {q!r} ({info})")
 
 
 if __name__ == "__main__":

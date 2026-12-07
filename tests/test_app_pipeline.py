@@ -23,11 +23,16 @@ class _MockCompletions:
         sys_msg = str(messages[0].get("content", "")) if messages else ""
         user_msg = str(messages[1].get("content", "")) if len(messages) > 1 else ""
         self.prompts.append(user_msg)
-        if "Output valid JSON only" in sys_msg:
+        if "Output valid JSON only" in sys_msg and "Analyze the customer complaint" in user_msg:
             if "puppy" in user_msg.lower():
                 content = '{"summary": "Wants to adopt a puppy.", "category": "General", "priority": "Low"}'
             else:
                 content = '{"summary": "Duplicate payment deducted.", "category": "Billing", "priority": "High"}'
+        elif "Output valid JSON only" in sys_msg:
+            if "verify" in user_msg.lower() or "partial" in user_msg.lower():
+                content = '{"solution": "1. Check payment gateway [T-1001]. Please verify transaction ID.", "confidence": "medium", "escalate": false}'
+            else:
+                content = '{"solution": "1. Void duplicate authorization [T-1001].", "confidence": "high", "escalate": false}'
         else:
             content = "1. Void duplicate authorization [T-1001]."
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
