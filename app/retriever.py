@@ -157,10 +157,10 @@ class HybridRetriever:
             query_kwargs["where"] = {"category": category_filter.strip()}
 
         raw = self._collection.query(**query_kwargs)
-        ids = raw.get("ids", [[]])[0]
-        docs = raw.get("documents", [[]])[0]
-        metas = raw.get("metadatas", [[]])[0]
-        distances = raw.get("distances", [[]])[0]
+        ids = (raw.get("ids") or [[]])[0]
+        docs = (raw.get("documents") or [[]])[0]
+        metas = (raw.get("metadatas") or [[]])[0]
+        distances = (raw.get("distances") or [[]])[0]
 
         dense_scores: dict[str, tuple[float, str, dict[str, Any]]] = {}
         for tid, doc, meta, dist in zip(ids, docs, metas, distances, strict=True):
