@@ -26,13 +26,14 @@ class _MockCompletions:
         if "Output valid JSON only" in sys_msg and "Analyze the customer complaint" in user_msg:
             if "puppy" in user_msg.lower():
                 content = '{"summary": "Wants to adopt a puppy.", "category": "General", "priority": "Low"}'
+            elif "keyboard" in user_msg.lower() or "laptop" in user_msg.lower():
+                content = '{"summary": "Laptop keyboard is not working.", "category": "Technical", "priority": "Medium"}'
             else:
                 content = '{"summary": "Duplicate payment deducted.", "category": "Billing", "priority": "High"}'
-        elif "Output valid JSON only" in sys_msg:
-            if "verify" in user_msg.lower() or "partial" in user_msg.lower():
-                content = '{"solution": "1. Check payment gateway [T-1001]. Please verify transaction ID.", "confidence": "medium", "escalate": false}'
-            else:
-                content = '{"solution": "1. Void duplicate authorization [T-1001].", "confidence": "high", "escalate": false}'
+        elif "keyboard" in user_msg.lower() or "laptop" in user_msg.lower():
+            content = '{"solution": "escalate to human - No retrieved ticket covers laptop keyboard hardware issues.", "confidence": "low", "escalate": true}'
+        elif "verify" in user_msg.lower() or "partial" in user_msg.lower():
+            content = '{"solution": "1. Check payment gateway [T-1001]. Please verify transaction ID.", "confidence": "medium", "escalate": false}'
         else:
             content = "1. Void duplicate authorization [T-1001]."
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
@@ -259,3 +260,25 @@ def test_app_pipeline_shipping_delay_and_conditional_voucher(
         )
         sol_lower = res.suggested_solution.lower()
         assert "subject to policy eligibility" in sol_lower or "if eligible" in sol_lower
+
+
+def test_generate_prompt_contains_conditional_benefit_rule() -> None:
+    """_GENERATE_PROMPT explicitly requires conditional benefit wording and ticket citations."""
+    from app.pipeline import _GENERATE_PROMPT
+
+    lower = _GENERATE_PROMPT.lower()
+    assert "never promise a voucher, refund, credit, discount, or compensation unconditionally" in lower
+    assert "if eligible per policy" in lower
+    assert "refer to the agent for approval" in lower
+    assert "[t-1011]" in lower
+
+
+def test_app_pipeline_off_topic_hardware_escalates(
+    app_pipeline: tuple[SupportPipeline, _MockCompletions],
+) -> None:
+    """Off-topic hardware complaint must escalate without inventing a solution."""
+    pipeline, _ = app_pipeline
+    res = pipeline.resolve("Mera laptop ka keyboard kaam nahi kar raha hai.")
+    assert res.escalate is True
+    assert res.confidence == "low"
+    assert "escalate to human" in res.suggested_solution.lower()

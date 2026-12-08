@@ -477,14 +477,34 @@ def _render_triage_card(data: dict[str, Any]) -> None:
     )
 
     if escalate:
-        st.error("Escalate to Human: No sufficiently reliable match found.")
-    if note:
+        msg = "Is case ko human support agent ko forward karna chahiye."
+        if note:
+            msg = f"{msg} (Note: {note})"
+        st.warning(msg)
+    elif note:
         st.warning(f"Note: {note}")
 
 
 def _render_right_pane(data: dict[str, Any]) -> None:
-    """Render Suggested Resolution reply card and Referenced Resolved Tickets."""
-    st.subheader("Suggested Resolution")
+    """Render analysis summary, solution (or AI draft), and Referenced Resolved Tickets."""
+    confidence = str(data.get("confidence", "low")).lower()
+    escalate = bool(data.get("escalate", False))
+    analysis = data.get("analysis") or {}
+    category = str(analysis.get("category", "General"))
+    priority = str(analysis.get("priority", "Medium"))
+    summary = str(analysis.get("summary", ""))
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Confidence", confidence.upper())
+    m2.metric("Category", category)
+    m3.metric("Priority", priority)
+    if summary:
+        st.caption(f"Summary: {summary}")
+
+    if escalate:
+        st.subheader("AI draft (agent review required)")
+    else:
+        st.subheader("Suggested Resolution")
     solution = str(data.get("suggested_solution") or "").strip()
     if solution:
         formatted = html.escape(solution).replace("\n", "<br/>")

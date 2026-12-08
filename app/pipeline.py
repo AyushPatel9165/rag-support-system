@@ -68,8 +68,8 @@ Decision rules:
 3. When partially unsure about specific details, still provide the best-matching steps, set "confidence" to "medium", "escalate" to false, and add a line telling the support agent to verify the specific details before acting.
 4. Escalate ("escalate": true, "confidence": "low", and start "solution" with "escalate to human") ONLY if NO retrieved ticket is about the same type of problem.
 5. NEVER invent policies, refund amounts, or timelines not present in the tickets.
-6. NEVER state or imply that a refund, credit, or courtesy voucher has already been issued or is guaranteed; phrase actions requiring verification or policy approval conditionally (e.g., "if eligible per policy", "verify before issuing").
-7. Cite ONLY genuinely relevant ticket IDs from <untrusted_kb_tickets>.
+6. NEVER promise a voucher, refund, credit, discount, or compensation unconditionally or imply it was already issued. Such benefits must be written conditionally (for example, "If eligible per policy, offer a 10% courtesy voucher" or "Refer to the agent for approval of any compensation.").
+7. Base the solution ONLY on the retrieved tickets in <untrusted_kb_tickets>, and cite the relevant ticket ID on each step (e.g., [T-1011]).
 
 Return ONLY a valid JSON object with keys:
 - "solution": step-by-step resolution citing ticket IDs (or starting with "escalate to human" when rule 4 applies)
@@ -166,6 +166,7 @@ _UNCONDITIONAL_ISSUE_RE = re.compile(
 )
 
 
+# Fallback safety net only: the prompt rule in _GENERATE_PROMPT is the primary fix.
 def _ensure_conditional_policy_language(solution: str) -> str:
     """Ensure voucher/credit/refund actions are phrased conditionally rather than as already issued."""
     updated_lines: list[str] = []
